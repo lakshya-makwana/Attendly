@@ -12,6 +12,7 @@
 
 import { jsPDF } from 'jspdf';
 import { autoTable } from 'jspdf-autotable';
+import { toPayrollReportData } from './payrollReportData.js';
 
 export const formatIndianDate = (date = new Date()) => {
   const d = date instanceof Date ? date : new Date(date);
@@ -431,8 +432,7 @@ export const exportMonthlyPayrollPdf = async ({
     format: 'a4'
   });
 
-  const totals = payrollData?.totals || {};
-  const workers = payrollData?.worker_summaries || [];
+  const { totals, worker_summaries: workers } = toPayrollReportData(payrollData);
   const generatedTime = formatIndianDateTime();
 
   // Brand Header

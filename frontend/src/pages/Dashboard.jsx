@@ -26,6 +26,7 @@ import {
 } from '@mui/icons-material';
 import api from '../api/client';
 import { formatDateIndian } from '../utils/dateUtils';
+import { formatCurrency } from '../utils/formatters';
 
 const Dashboard = () => {
   const navigate = useNavigate();
@@ -43,12 +44,10 @@ const Dashboard = () => {
     try {
       setLoading(true);
       setError('');
-      const [dashRes, analyticsRes] = await Promise.all([
-        api.get('/dashboard', { params: { year, month } }),
-        api.get(`/sites/analytics?year=${year}&month=${month}`).catch(() => ({ data: null }))
-      ]);
-      setMetrics(dashRes.data);
-      setSiteAnalytics(analyticsRes.data);
+      // One request returns the dashboard figures and the per-site summary for the month.
+      const res = await api.get('/dashboard/overview', { params: { year, month } });
+      setMetrics(res.data);
+      setSiteAnalytics(res.data.site_summary);
     } catch {
       setError('Failed to load operations dashboard.');
     } finally {
@@ -71,11 +70,6 @@ const Dashboard = () => {
     const d = new Date(currentDate.getFullYear(), currentDate.getMonth() - i, 1);
     return { y: d.getFullYear(), m: d.getMonth() + 1 };
   });
-
-  const formatCurrency = (val) => {
-    const num = parseFloat(val || 0);
-    return '₹' + num.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
-  };
 
   if (loading) {
     return (

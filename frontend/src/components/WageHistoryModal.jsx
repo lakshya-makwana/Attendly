@@ -21,11 +21,10 @@ import {
   History as HistoryIcon,
   ArrowBack as BackIcon,
   DeleteOutlined as DeleteIcon,
-  TrendingUp as TrendingUpIcon,
   Event as EventIcon
 } from '@mui/icons-material';
 import api from '../api/client';
-import { formatDateIndian } from '../utils/dateUtils';
+import { formatDateIndian, getTodayInputDate } from '../utils/dateUtils';
 
 const WageHistoryModal = ({
   open,
@@ -37,7 +36,7 @@ const WageHistoryModal = ({
   const [loading, setLoading] = useState(false);
   const [view, setView] = useState('list'); // 'list' | 'add'
   const [newWage, setNewWage] = useState('');
-  const [effectiveDate, setEffectiveDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [effectiveDate, setEffectiveDate] = useState(getTodayInputDate);
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorNotice, setErrorNotice] = useState('');
@@ -62,7 +61,7 @@ const WageHistoryModal = ({
     if (open && worker?.id) {
       setView('list');
       setNewWage('');
-      setEffectiveDate(new Date().toISOString().split('T')[0]);
+      setEffectiveDate(getTodayInputDate());
       setFormError('');
       setErrorNotice('');
       setSuccessNotice('');
@@ -72,7 +71,7 @@ const WageHistoryModal = ({
 
   const handleOpenAdd = () => {
     setNewWage('');
-    setEffectiveDate(new Date().toISOString().split('T')[0]);
+    setEffectiveDate(getTodayInputDate());
     setFormError('');
     setErrorNotice('');
     setSuccessNotice('');
@@ -132,7 +131,7 @@ const WageHistoryModal = ({
     }
   };
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = getTodayInputDate();
 
   // Determine current active wage index (latest with effective_from <= today)
   let currentActiveIndex = -1;

@@ -29,6 +29,8 @@ import {
 } from '@mui/icons-material';
 import api from '../api/client';
 import WageHistoryModal from '../components/WageHistoryModal';
+import { getTodayInputDate } from '../utils/dateUtils';
+import { buildWorkerPayload } from '../utils/workerPayload';
 
 const Workers = () => {
   const navigate = useNavigate();
@@ -86,7 +88,7 @@ const Workers = () => {
       name: '',
       phone: '',
       daily_wage: '',
-      effective_from: new Date().toISOString().split('T')[0]
+      effective_from: getTodayInputDate()
     });
     setFormErrors({});
     setDialogOpen(true);
@@ -166,14 +168,7 @@ const Workers = () => {
     if (!validateForm()) return;
     setSaving(true);
     try {
-      const payload = {
-        name: formData.name.trim(),
-        phone: formData.phone.trim() || null,
-        daily_wage: parseFloat(formData.daily_wage)
-      };
-      if (!editingWorker && formData.effective_from) {
-        payload.effective_from = formData.effective_from;
-      }
+      const payload = buildWorkerPayload(formData, editingWorker);
 
       if (editingWorker) {
         await api.put(`/workers/${editingWorker.id}`, payload);
@@ -198,8 +193,10 @@ const Workers = () => {
       setSnackbar({ open: true, message: 'Worker deleted successfully.', severity: 'success' });
       setDeleteDialogOpen(false);
       fetchWorkers(statusFilter);
-    } catch {
-      setSnackbar({ open: true, message: 'Failed to delete worker.', severity: 'error' });
+    } catch (err) {
+      // Workers with attendance, advances or wage changes cannot be deleted; the server explains why.
+      setSnackbar({ open: true, message: err.response?.data?.detail || 'Failed to delete worker.', severity: 'error' });
+      setDeleteDialogOpen(false);
     }
   };
 

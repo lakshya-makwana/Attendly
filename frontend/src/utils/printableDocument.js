@@ -11,10 +11,48 @@
  * - Zero external dependencies; uses native DOM, Blob, and Web Share APIs
  */
 
-const formatCurrency = (val) => {
-  const num = parseFloat(val || 0);
-  return '₹' + num.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
-};
+import { formatCurrency } from './formatters.js';
+import { escapeHtml as esc } from './html.js';
+import { toPayrollReportData } from './payrollReportData.js';
+
+/*
+ * Security model for printable documents. They are opened as blob: URLs, which run with the app's own
+ * origin, so injected script could read the app's storage or tamper with the service-worker cache.
+ * 1. Every dynamic value is HTML-escaped (esc) before it is placed into the markup.
+ * 2. The document carries its own Content-Security-Policy: no network access (connect-src 'none'),
+ *    and the only script allowed is PRINT_TOOLBAR_SCRIPT, pinned by its SHA-256 hash. There are no
+ *    inline event handlers, so even markup that slipped past escaping could not run script.
+ * The app's own CSP (vercel.json) is inherited by blob documents, so it allows the same hash.
+ * src/utils/printableDocument.test.js checks that the hash, this script and vercel.json stay in sync.
+ */
+export const PRINT_TOOLBAR_SCRIPT = 'document.addEventListener("click",function(e){var b=e.target.closest("[data-action]");if(!b)return;var a=b.getAttribute("data-action");if(a==="print"){window.print();}else if(a==="close"){window.close();}else if(a==="share"){if(navigator.share){navigator.share({title:document.title,url:window.location.href}).catch(function(){});}else{window.print();}}});';
+export const PRINT_TOOLBAR_SCRIPT_HASH = 'sha256-eZai0GTctq3nSiNoL8ImVFH2r7i96KCrKMYAbf+Q1S8=';
+
+export const PRINTABLE_DOCUMENT_CSP = [
+  "default-src 'none'",
+  `script-src '${PRINT_TOOLBAR_SCRIPT_HASH}'`,
+  "style-src 'unsafe-inline' https://fonts.googleapis.com",
+  'font-src https://fonts.gstatic.com',
+  'img-src data:',
+  "base-uri 'none'",
+  "form-action 'none'",
+].join('; ');
+
+const documentHead = (title) => `<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="${PRINTABLE_DOCUMENT_CSP}" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${esc(title)}</title>
+  <style>${getCommonStyles()}</style>
+</head>`;
+
+const toolbarButtons = `<div class="screen-bar-actions">
+      <button class="btn btn-primary" type="button" data-action="print">🖨️ Print</button>
+      <button class="btn btn-accent" type="button" id="btn-share" data-action="share">📤 Share / Save PDF</button>
+      <button class="btn btn-close" type="button" data-action="close">✕ Close</button>
+    </div>`;
+
+const toolbarScript = `<script>${PRINT_TOOLBAR_SCRIPT}</script>`;
 
 const getCommonStyles = () => `
   @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
@@ -353,7 +391,7 @@ export const generateSalarySlipHtml = ({
     ? sitesWorked.map((site) => `
         <tr>
           <td style="font-weight: 600; color: ${site.site_id ? '#09090b' : '#71717a'};">
-            ${site.site_name || 'No site assigned'}
+            ${esc(site.site_name || 'No site assigned')}
           </td>
           <td class="num" style="font-weight: 600;">
             ${parseFloat(site.work_units || 0).toFixed(1)} units
@@ -367,23 +405,14 @@ export const generateSalarySlipHtml = ({
 
   return `<!DOCTYPE html>
 <html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Salary Slip — ${workerName} (${monthName} ${year})</title>
-  <style>${getCommonStyles()}</style>
-</head>
+${documentHead(`Salary Slip — ${workerName} (${monthName} ${year})`)}
 <body>
   <div class="screen-bar no-print">
     <div class="screen-bar-title">
-      <span>Salary Slip — ${workerName}</span>
+      <span>Salary Slip — ${esc(workerName)}</span>
       <span class="screen-bar-badge">Attendly</span>
     </div>
-    <div class="screen-bar-actions">
-      <button class="btn btn-primary" onclick="window.print()">🖨️ Print</button>
-      <button class="btn btn-accent" id="btn-share" onclick="handleShare()">📤 Share / Save PDF</button>
-      <button class="btn btn-close" onclick="window.close()">✕ Close</button>
-    </div>
+    ${toolbarButtons}
   </div>
   <div class="screen-tip no-print">
     Tip: On iPhone/iPad, tap <strong>Share</strong> or <strong>Print</strong> to open AirPrint, or choose <em>Save to Files</em> for PDF.
@@ -396,13 +425,13 @@ export const generateSalarySlipHtml = ({
         <div class="doc-type">Salary Slip</div>
       </div>
       <div class="doc-meta">
-        <div>Period: <strong>${monthName} ${year}</strong></div>
-        <div>Generated: ${generatedDate}</div>
+        <div>Period: <strong>${esc(monthName)} ${esc(year)}</strong></div>
+        <div>Generated: ${esc(generatedDate)}</div>
       </div>
     </div>
 
     <div class="info-box">
-      <div class="info-title">${workerName}</div>
+      <div class="info-title">${esc(workerName)}</div>
       <div class="info-subtitle">${worker?.wage_breakdown && worker.wage_breakdown.length > 1
         ? `Wage Rates: <strong>${worker.wage_breakdown.map((wb) => `${formatCurrency(wb.rate)}/day`).join(', ')}</strong>`
         : `Daily Wage: <strong>${dailyWage} / day</strong>`}</div>
@@ -464,18 +493,7 @@ export const generateSalarySlipHtml = ({
     </div>
   </div>
 
-  <script>
-    function handleShare() {
-      if (navigator.share) {
-        navigator.share({
-          title: document.title,
-          url: window.location.href
-        }).catch(() => {});
-      } else {
-        window.print();
-      }
-    }
-  </script>
+  ${toolbarScript}
 </body>
 </html>`;
 };
@@ -504,33 +522,24 @@ export const generateSiteReportHtml = ({
   const workerRows = workers.length > 0
     ? workers.map((w) => `
         <tr>
-          <td style="font-weight: 600;">${w.worker_name}</td>
+          <td style="font-weight: 600;">${esc(w.worker_name)}</td>
           <td class="center" style="font-weight: 600;">${parseFloat(w.work_units || 0).toFixed(1)}</td>
           <td class="num">${formatCurrency(w.daily_wage)}</td>
-          <td class="num" style="font-weight: 700;">${formatCurrency(w.labour_cost)}</td>
+          <td class="num" style="font-weight: 700;">${formatCurrency(w.labour_expense)}</td>
         </tr>
       `).join('')
     : `<tr><td colspan="4" style="text-align: center; color: #71717a; padding: 20px;">No workers logged attendance at this site.</td></tr>`;
 
   return `<!DOCTYPE html>
 <html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Site Labour Report — ${siteName} (${monthName} ${year})</title>
-  <style>${getCommonStyles()}</style>
-</head>
+${documentHead(`Site Labour Report — ${siteName} (${monthName} ${year})`)}
 <body>
   <div class="screen-bar no-print">
     <div class="screen-bar-title">
-      <span>Site Labour Report — ${siteName}</span>
+      <span>Site Labour Report — ${esc(siteName)}</span>
       <span class="screen-bar-badge">Attendly</span>
     </div>
-    <div class="screen-bar-actions">
-      <button class="btn btn-primary" onclick="window.print()">🖨️ Print</button>
-      <button class="btn btn-accent" id="btn-share" onclick="handleShare()">📤 Share / Save PDF</button>
-      <button class="btn btn-close" onclick="window.close()">✕ Close</button>
-    </div>
+    ${toolbarButtons}
   </div>
   <div class="screen-tip no-print">
     Tip: On iPhone/iPad, tap <strong>Share</strong> or <strong>Print</strong> to open AirPrint, or choose <em>Save to Files</em> for PDF.
@@ -543,15 +552,15 @@ export const generateSiteReportHtml = ({
         <div class="doc-type">Site Labour Report</div>
       </div>
       <div class="doc-meta">
-        <div>Billing Month: <strong>${monthName} ${year}</strong></div>
-        <div>Generated: ${generatedDate}</div>
+        <div>Billing Month: <strong>${esc(monthName)} ${esc(year)}</strong></div>
+        <div>Generated: ${esc(generatedDate)}</div>
       </div>
     </div>
 
     <div class="info-box" style="background: #fff7ed; border-color: #fed7aa;">
-      <div class="info-title" style="color: #c2410c;">${siteName}</div>
+      <div class="info-title" style="color: #c2410c;">${esc(siteName)}</div>
       <div style="display: flex; justify-content: space-between; margin-top: 8px; flex-wrap: wrap; gap: 8px; font-size: 13px;">
-        <div>Workers: <strong>${workerCount}</strong></div>
+        <div>Workers: <strong>${esc(workerCount)}</strong></div>
         <div>Work Units: <strong>${totalUnits}</strong></div>
         <div>Total Labour Cost: <strong style="color: #ea580c; font-size: 15px;">${totalCost}</strong></div>
       </div>
@@ -578,18 +587,7 @@ export const generateSiteReportHtml = ({
     </div>
   </div>
 
-  <script>
-    function handleShare() {
-      if (navigator.share) {
-        navigator.share({
-          title: document.title,
-          url: window.location.href
-        }).catch(() => {});
-      } else {
-        window.print();
-      }
-    }
-  </script>
+  ${toolbarScript}
 </body>
 </html>`;
 };
@@ -602,8 +600,7 @@ export const generateMonthlyPayrollHtml = ({
   monthName,
   year
 }) => {
-  const totals = payrollData?.totals || {};
-  const workers = payrollData?.worker_summaries || [];
+  const { totals, worker_summaries: workers } = toPayrollReportData(payrollData);
   const generatedDate = new Date().toLocaleString('en-IN', {
     day: 'numeric',
     month: 'short',
@@ -615,7 +612,7 @@ export const generateMonthlyPayrollHtml = ({
   const workerRows = workers.length > 0
     ? workers.map((w) => `
         <tr>
-          <td style="font-weight: 600;">${w.worker_name}</td>
+          <td style="font-weight: 600;">${esc(w.worker_name)}</td>
           <td class="num">${formatCurrency(w.daily_wage)}</td>
           <td class="center" style="font-weight: 600;">${parseFloat(w.total_work_units || 0).toFixed(1)}</td>
           <td class="num">${formatCurrency(w.gross_earnings)}</td>
@@ -627,23 +624,14 @@ export const generateMonthlyPayrollHtml = ({
 
   return `<!DOCTYPE html>
 <html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Monthly Payroll — ${monthName} ${year}</title>
-  <style>${getCommonStyles()}</style>
-</head>
+${documentHead(`Monthly Payroll — ${monthName} ${year}`)}
 <body>
   <div class="screen-bar no-print">
     <div class="screen-bar-title">
-      <span>Monthly Payroll — ${monthName} ${year}</span>
+      <span>Monthly Payroll — ${esc(monthName)} ${esc(year)}</span>
       <span class="screen-bar-badge">Attendly</span>
     </div>
-    <div class="screen-bar-actions">
-      <button class="btn btn-primary" onclick="window.print()">🖨️ Print</button>
-      <button class="btn btn-accent" id="btn-share" onclick="handleShare()">📤 Share / Save PDF</button>
-      <button class="btn btn-close" onclick="window.close()">✕ Close</button>
-    </div>
+    ${toolbarButtons}
   </div>
   <div class="screen-tip no-print">
     Tip: On iPhone/iPad, tap <strong>Share</strong> or <strong>Print</strong> to open AirPrint, or choose <em>Save to Files</em> for PDF.
@@ -656,8 +644,8 @@ export const generateMonthlyPayrollHtml = ({
         <div class="doc-type">Monthly Payroll Summary</div>
       </div>
       <div class="doc-meta">
-        <div>Month: <strong>${monthName} ${year}</strong></div>
-        <div>Generated: ${generatedDate}</div>
+        <div>Month: <strong>${esc(monthName)} ${esc(year)}</strong></div>
+        <div>Generated: ${esc(generatedDate)}</div>
       </div>
     </div>
 
@@ -665,7 +653,7 @@ export const generateMonthlyPayrollHtml = ({
       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px;">
         <div>
           <div style="font-size: 11px; color: var(--text-secondary); text-transform: uppercase; font-weight: 700;">Workers</div>
-          <div style="font-size: 18px; font-weight: 800;">${totals.total_workers || workers.length}</div>
+          <div style="font-size: 18px; font-weight: 800;">${esc(totals.total_workers || workers.length)}</div>
         </div>
         <div>
           <div style="font-size: 11px; color: var(--text-secondary); text-transform: uppercase; font-weight: 700;">Days Worked</div>
@@ -705,18 +693,7 @@ export const generateMonthlyPayrollHtml = ({
     </div>
   </div>
 
-  <script>
-    function handleShare() {
-      if (navigator.share) {
-        navigator.share({
-          title: document.title,
-          url: window.location.href
-        }).catch(() => {});
-      } else {
-        window.print();
-      }
-    }
-  </script>
+  ${toolbarScript}
 </body>
 </html>`;
 };
@@ -783,8 +760,13 @@ export const openPrintableDocument = async ({
     const blob = new Blob([contentHtml], { type: 'text/html;charset=utf-8' });
     const blobUrl = URL.createObjectURL(blob);
 
-    const win = window.open(blobUrl, '_blank', 'noopener,noreferrer');
-    if (!win) {
+    // window.open with the 'noopener' feature always returns null, which used to look like a blocked popup
+    // and opened the document a second time through the anchor fallback. Open normally and cut the opener
+    // link explicitly instead; the fallback now runs only when the popup really was blocked.
+    const win = window.open(blobUrl, '_blank');
+    if (win) {
+      try { win.opener = null; } catch { /* ignore */ }
+    } else {
       // If popup blocker intervened, simulate anchor click
       const a = document.createElement('a');
       a.href = blobUrl;

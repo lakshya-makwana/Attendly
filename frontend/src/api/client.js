@@ -34,6 +34,14 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
+    // FastAPI validation errors (422) carry `detail` as an array of objects. Pages show `detail` directly in
+    // a snackbar, and rendering an object crashes React, so turn it into a readable message here.
+    const detail = error.response?.data?.detail;
+    if (Array.isArray(detail)) {
+      error.response.data.detail =
+        detail.map((item) => (typeof item === 'string' ? item : item?.msg)).filter(Boolean).join('. ') ||
+        'Please check the entered details.';
+    }
     if (error.response && error.response.status === 401) {
       // Clear token and session lock, then redirect to login
       sessionStorage.removeItem('attendly_session_active');

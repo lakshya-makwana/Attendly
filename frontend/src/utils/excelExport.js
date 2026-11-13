@@ -15,7 +15,8 @@
  */
 
 import * as XLSX from 'xlsx';
-import { formatIndianDate, formatIndianDateTime } from './pdfExport';
+import { formatIndianDateTime } from './pdfExport.js';
+import { toPayrollReportData } from './payrollReportData.js';
 
 /**
  * Dispatches a generated Excel Blob via iOS Web Share or direct browser download.
@@ -230,8 +231,7 @@ export const exportMonthlyPayrollExcel = async ({
 }) => {
   const wb = XLSX.utils.book_new();
 
-  const totals = payrollData?.totals || {};
-  const workers = payrollData?.worker_summaries || [];
+  const { totals, worker_summaries: workers } = toPayrollReportData(payrollData);
   const generatedDate = formatIndianDateTime();
 
   // Sheet 1: Summary Overview

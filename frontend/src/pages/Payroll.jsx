@@ -44,6 +44,7 @@ import { generateSalarySlipHtml, generateMonthlyPayrollHtml } from '../utils/pri
 import { exportSalarySlipPdf, exportMonthlyPayrollPdf } from '../utils/pdfExport';
 import { exportSalarySlipExcel, exportMonthlyPayrollExcel } from '../utils/excelExport';
 import ExportFormatModal from '../components/ExportFormatModal';
+import { formatCurrency } from '../utils/formatters';
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -219,7 +220,7 @@ const Payroll = () => {
       open: true,
       type: 'monthly',
       title: 'Export Monthly Payroll',
-      subtitle: `${MONTH_NAMES[selectedMonth - 1]} ${selectedYear} • ${payrollData?.totals?.total_workers || 0} Workers`
+      subtitle: `${MONTH_NAMES[selectedMonth - 1]} ${selectedYear} • ${payrollData?.worker_count || 0} Workers`
     });
   }, [payrollData, selectedMonth, selectedYear]);
 
@@ -327,11 +328,6 @@ const Payroll = () => {
     'July', 'August', 'September', 'October', 'November', 'December'
   ];
 
-
-  const formatCurrency = (val) => {
-    const num = parseFloat(val || 0);
-    return '₹' + num.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
-  };
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5, maxWidth: 1200, width: '100%', mx: 'auto', pb: { xs: 4, sm: 6 } }}>

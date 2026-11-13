@@ -35,6 +35,7 @@ import { generateSiteReportHtml } from '../utils/printableDocument';
 import { exportSiteReportPdf } from '../utils/pdfExport';
 import { exportSiteReportExcel } from '../utils/excelExport';
 import ExportFormatModal from '../components/ExportFormatModal';
+import { formatCurrency } from '../utils/formatters';
 
 const SiteAnalytics = () => {
   const navigate = useNavigate();
@@ -190,11 +191,6 @@ const SiteAnalytics = () => {
   const handleOpenDetail = (site) => {
     setSelectedSite(site);
     setDetailModalOpen(true);
-  };
-
-  const formatCurrency = (val) => {
-    const num = parseFloat(val || 0);
-    return '₹' + num.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
   };
 
   return (

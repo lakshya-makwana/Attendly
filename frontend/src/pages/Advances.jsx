@@ -27,9 +27,10 @@ import {
   CalendarToday as CalendarIcon
 } from '@mui/icons-material';
 import api from '../api/client';
-import { formatDateIndian } from '../utils/dateUtils';
+import { formatDateIndian, getTodayInputDate } from '../utils/dateUtils';
 
 import MonthSelector, { MONTH_NAMES } from '../components/MonthSelector';
+import { formatCurrency } from '../utils/formatters';
 
 const Advances = () => {
   const currentDate = new Date();
@@ -47,7 +48,7 @@ const Advances = () => {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [workerId, setWorkerId] = useState('');
   const [amount, setAmount] = useState('');
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(getTodayInputDate);
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -99,7 +100,7 @@ const Advances = () => {
   const handleOpenAdd = () => {
     setWorkerId(workers.length > 0 ? workers[0].id : '');
     setAmount('');
-    setDate(new Date().toISOString().split('T')[0]);
+    setDate(getTodayInputDate());
     setNote('');
     setDialogOpen(true);
   };
@@ -179,11 +180,6 @@ const Advances = () => {
     (sum, item) => sum + parseFloat(item.amount || 0),
     0
   );
-
-  const formatCurrency = (val) => {
-    const num = parseFloat(val || 0);
-    return '₹' + num.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
-  };
 
   const quickAmounts = ['500', '1000', '2000', '5000'];
 

@@ -39,8 +39,9 @@ import {
   HowToRegOutlined as HowToRegIcon
 } from '@mui/icons-material';
 import api from '../api/client';
-import { formatDateIndian, formatMonthYear } from '../utils/dateUtils';
+import { formatDateIndian, formatMonthYear, getTodayInputDate } from '../utils/dateUtils';
 import WageHistoryModal from '../components/WageHistoryModal';
+import { formatCurrency } from '../utils/formatters';
 
 // Day-of-month and short weekday for a YYYY-MM-DD string, parsed without timezone shifts
 const getDateParts = (dateStr) => {
@@ -72,7 +73,7 @@ const WorkerDetail = () => {
   // Add Advance modal
   const [advanceDialogOpen, setAdvanceDialogOpen] = useState(false);
   const [advanceAmount, setAdvanceAmount] = useState('');
-  const [advanceDate, setAdvanceDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [advanceDate, setAdvanceDate] = useState(getTodayInputDate);
   const [advanceNote, setAdvanceNote] = useState('');
   const [advanceSaving, setAdvanceSaving] = useState(false);
 
@@ -84,11 +85,6 @@ const WorkerDetail = () => {
 
   // Wage History & Rate Change Modal State
   const [wageHistoryOpen, setWageHistoryOpen] = useState(false);
-
-  const formatCurrency = (val) => {
-    const num = parseFloat(val || 0);
-    return '₹' + num.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
-  };
 
   const handleConfirmStatusChange = async () => {
     if (!detail?.worker) return;
