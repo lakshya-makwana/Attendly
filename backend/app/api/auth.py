@@ -7,11 +7,13 @@ from sqlalchemy.orm import Session
 
 from ..core.config import settings
 from ..core.database import get_db
+from ..core.mpin_policy import is_reserved_mpin
 from ..core.security import hash_mpin, create_access_token, get_current_admin, revoke_all_sessions
 from ..models.admin import AdminSettings
 from ..schemas.schemas import LoginMPINRequest, TokenResponse, ChangeMPINRequest
 from ..services.login_throttle import InvalidMpin, LoginLocked, verify_mpin_with_throttle
 from ..services.trusted_devices import find_active_device, issue_device, revoke_all_devices, touch_device
+from ..services.demo_guard import demo_login_rate_limit
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +52,9 @@ def _get_or_bootstrap_admin(db: Session) -> Optional[AdminSettings]:
     admin = db.query(AdminSettings).filter(AdminSettings.is_demo.is_(False)).order_by(AdminSettings.id.asc()).first()
     if admin or not settings.ADMIN_MPIN:
         return admin
+    if is_reserved_mpin(settings.ADMIN_MPIN):
+        logger.error("Not creating the admin account: ADMIN_MPIN 1234 is reserved for the demo account.")
+        return None
 
     db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": _BOOTSTRAP_LOCK_KEY})
     admin = db.query(AdminSettings).filter(AdminSettings.is_demo.is_(False)).order_by(AdminSettings.id.asc()).first()
@@ -109,7 +114,7 @@ def login_with_mpin(req: LoginMPINRequest, request: Request, db: Session = Depen
     )
 
 
-@router.post("/demo-login", response_model=TokenResponse)
+@router.post("/demo-login", response_model=TokenResponse, dependencies=[Depends(demo_login_rate_limit)])
 def login_demo(db: Session = Depends(get_db)):
     demo_account = db.query(AdminSettings).filter(AdminSettings.is_demo.is_(True)).order_by(AdminSettings.id.asc()).first()
     if not demo_account:

@@ -5,10 +5,9 @@ from ..core.database import Base
 
 class EnrolmentCode(Base):
     """
-    One-time recovery code that lets a NEW browser become a trusted device while the anonymous login
-    buckets are locked (see services/enrolment.py). Generated only by scripts/admin_recovery.py, i.e.
-    by someone with database credentials. The code never replaces the MPIN: enrolment still requires
-    the correct MPIN. Only the SHA-256 hash of the code is stored.
+    Table of the removed one-time recovery-code feature (commit 5f6fcb4). Nothing reads or writes it any
+    more; the model is kept only so the existing auth_enrolment_codes table and its data are left as they
+    are and no migration is needed.
     """
     __tablename__ = "auth_enrolment_codes"
 

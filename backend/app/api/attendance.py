@@ -6,6 +6,9 @@ from sqlalchemy.orm import Session
 from sqlalchemy import desc, or_
 from ..core.database import get_db
 from ..core.security import get_current_admin
+from ..services.demo_guard import demo_write_guard, enforce_demo_quota
+from ..core.limits import DEMO_MAX_ATTENDANCE_RECORDS
+from ..core.business_date import business_today
 from ..models.worker import Worker
 from ..models.site import Site
 from ..models.attendance import Attendance
@@ -25,7 +28,7 @@ def get_daily_attendance(
     current_admin: dict = Depends(get_current_admin)
 ):
     account_id = current_admin["account_id"]
-    selected_date = target_date or date.today()
+    selected_date = target_date or business_today()
 
     # Existing attendance records for this date scoped to account
     records = db.query(Attendance).filter(
@@ -109,11 +112,12 @@ def get_daily_attendance(
 def batch_save_attendance(
     payload: AttendanceBatchSaveRequest,
     db: Session = Depends(get_db),
-    current_admin: dict = Depends(get_current_admin)
+    current_admin: dict = Depends(demo_write_guard)
 ):
     account_id = current_admin["account_id"]
     target_date = payload.date
     saved_count = 0
+    enforce_demo_quota(db, current_admin, Attendance, DEMO_MAX_ATTENDANCE_RECORDS, "attendance records")
 
     for item in payload.records:
         # Verify worker belongs to current account
@@ -199,7 +203,7 @@ def get_attendance_history(
 def delete_attendance(
     attendance_id: int,
     db: Session = Depends(get_db),
-    current_admin: dict = Depends(get_current_admin)
+    current_admin: dict = Depends(demo_write_guard)
 ):
     account_id = current_admin["account_id"]
     rec = db.query(Attendance).filter(

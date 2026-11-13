@@ -6,11 +6,13 @@ from sqlalchemy.orm import Session, selectinload
 from sqlalchemy import extract
 from ..core.database import get_db
 from ..core.security import get_current_admin
+from ..core.business_date import business_today
 from ..models.worker import Worker
 from ..models.site import Site
 from ..models.attendance import Attendance
 from ..models.advance import Advance
-from ..schemas.schemas import DashboardMetricsResponse
+from ..schemas.schemas import DashboardMetricsResponse, DashboardOverviewResponse, DashboardSiteSummary, SiteSummaryItem
+from .analytics import build_site_analytics
 
 router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
 
@@ -21,13 +23,44 @@ def get_dashboard_metrics(
     db: Session = Depends(get_db),
     current_admin: dict = Depends(get_current_admin)
 ):
-    account_id = current_admin["account_id"]
-    today = date.today()
+    today = business_today()
     # Month figures (gross, advances, net) follow the month selected on the dashboard, defaulting to the
     # current month like /sites/analytics. "Today" figures always describe today.
-    target_year = year or today.year
-    target_month = month or today.month
+    return build_dashboard_metrics(db, current_admin["account_id"], today, year or today.year, month or today.month)
 
+
+@router.get("/overview", response_model=DashboardOverviewResponse)
+def get_dashboard_overview(
+    year: Optional[int] = Query(None, ge=2000, le=2100),
+    month: Optional[int] = Query(None, ge=1, le=12),
+    db: Session = Depends(get_db),
+    current_admin: dict = Depends(get_current_admin)
+):
+    """
+    Everything the Dashboard screen shows, in one request: the dashboard metrics (as GET /dashboard) plus a
+    per-site summary for the same month (as GET /sites/analytics, without the per-worker and per-date
+    detail the Dashboard never displays). Both parts come from the same functions as those endpoints.
+    """
+    account_id = current_admin["account_id"]
+    today = business_today()
+    target_year, target_month = year or today.year, month or today.month
+    metrics = build_dashboard_metrics(db, account_id, today, target_year, target_month)
+    analytics = build_site_analytics(db, account_id, target_year, target_month)
+    return DashboardOverviewResponse(
+        **metrics.model_dump(),
+        site_summary=DashboardSiteSummary(
+            total_sites_used=analytics.total_sites_used,
+            total_unique_workers=analytics.total_unique_workers,
+            total_work_units=analytics.total_work_units,
+            total_labour_expense=analytics.total_labour_expense,
+            sites=[SiteSummaryItem(**site.model_dump(exclude={"workers"})) for site in analytics.sites],
+        ),
+    )
+
+
+def build_dashboard_metrics(db: Session, account_id: int, today: date, target_year: int,
+                            target_month: int) -> DashboardMetricsResponse:
+    """Dashboard figures: "today" counts for `today` (India date) and money totals for the target month."""
     # Active workers and sites scoped to account
     active_workers_count = db.query(Worker).filter(
         Worker.account_id == account_id,

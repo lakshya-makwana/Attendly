@@ -15,23 +15,30 @@ async def lifespan(app: FastAPI):
         print(f"Database initialization warning: {e}")
     yield
 
+# Interactive API docs and the OpenAPI schema are for local development only; hosted (production and
+# preview) deployments do not expose them.
+_docs_enabled = not settings.is_production
+
 app = FastAPI(
     title="Attendly API",
     description="Dedicated single-admin API for Attendly workforce attendance, advances, and payroll management.",
     version="1.0.0",
-    docs_url="/docs",
-    redoc_url="/redoc",
+    docs_url="/docs" if _docs_enabled else None,
+    redoc_url="/redoc" if _docs_enabled else None,
+    openapi_url="/openapi.json" if _docs_enabled else None,
     lifespan=lifespan
 )
 
-# Parse allowed origins for CORS (safe for allow_credentials=True)
-default_origins = [
+# Parse allowed origins for CORS (safe for allow_credentials=True). Local dev-server origins are only
+# allowed outside hosted deployments; production serves the app and the API from the same origin.
+LOCAL_DEV_ORIGINS = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
     "http://localhost:4173",
     "http://localhost:3000",
     "http://127.0.0.1:3000",
 ]
+default_origins = [] if settings.is_production else list(LOCAL_DEV_ORIGINS)
 
 frontend_env = os.getenv("FRONTEND_URL") or settings.FRONTEND_URL
 if frontend_env:
@@ -64,7 +71,7 @@ def root():
         "status": "online",
         "service": "Attendly API",
         "version": "1.0.0",
-        "docs": "/docs"
+        "docs": "/docs" if _docs_enabled else None
     }
 
 @app.get("/health", tags=["System"])

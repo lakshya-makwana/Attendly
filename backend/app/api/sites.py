@@ -3,6 +3,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from ..core.database import get_db
 from ..core.security import get_current_admin
+from ..services.demo_guard import demo_write_guard, enforce_demo_quota
+from ..core.limits import DEMO_MAX_SITES
 from ..models.site import Site
 from ..models.attendance import Attendance
 from ..schemas.schemas import SiteCreate, SiteUpdate, SiteResponse
@@ -25,9 +27,10 @@ def get_sites(
 def create_site(
     site_in: SiteCreate,
     db: Session = Depends(get_db),
-    current_admin: dict = Depends(get_current_admin)
+    current_admin: dict = Depends(demo_write_guard)
 ):
     account_id = current_admin["account_id"]
+    enforce_demo_quota(db, current_admin, Site, DEMO_MAX_SITES, "sites")
     site = Site(
         account_id=account_id,
         name=site_in.name.strip(),
@@ -44,7 +47,7 @@ def update_site(
     site_id: int,
     site_in: SiteUpdate,
     db: Session = Depends(get_db),
-    current_admin: dict = Depends(get_current_admin)
+    current_admin: dict = Depends(demo_write_guard)
 ):
     account_id = current_admin["account_id"]
     site = db.query(Site).filter(Site.id == site_id, Site.account_id == account_id).first()
@@ -66,7 +69,7 @@ def update_site(
 def toggle_site_status(
     site_id: int,
     db: Session = Depends(get_db),
-    current_admin: dict = Depends(get_current_admin)
+    current_admin: dict = Depends(demo_write_guard)
 ):
     account_id = current_admin["account_id"]
     site = db.query(Site).filter(Site.id == site_id, Site.account_id == account_id).first()
@@ -82,7 +85,7 @@ def toggle_site_status(
 def delete_site(
     site_id: int,
     db: Session = Depends(get_db),
-    current_admin: dict = Depends(get_current_admin)
+    current_admin: dict = Depends(demo_write_guard)
 ):
     account_id = current_admin["account_id"]
     site = db.query(Site).filter(Site.id == site_id, Site.account_id == account_id).first()

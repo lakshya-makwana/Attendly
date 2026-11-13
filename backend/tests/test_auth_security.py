@@ -489,7 +489,7 @@ def test_session_validation():
     assert me(fresh).status_code == 200, "sessions issued after the change are valid"
     assert me(other_legacy).status_code == 200, "revocation is per account"
 
-    bad = client.post("/api/auth/change-mpin", json={"current_mpin": BAD_MPIN, "new_mpin": "1234"},
+    bad = client.post("/api/auth/change-mpin", json={"current_mpin": BAD_MPIN, "new_mpin": "2468"},
                       headers={"Authorization": f"Bearer {r.json()['access_token']}"})
     assert bad.status_code == 400 and bad.json()["detail"] == "Current MPIN is incorrect."
     print("✔ Sessions: exp required, forged/expired/orphaned tokens rejected, no account-1 fallback, "

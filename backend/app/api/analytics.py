@@ -3,10 +3,11 @@ from datetime import date
 from decimal import Decimal
 from typing import Optional, List, Dict
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, contains_eager
 from sqlalchemy import extract
 from ..core.database import get_db
 from ..core.security import get_current_admin
+from ..core.business_date import business_today
 from ..models.worker import Worker
 from ..models.site import Site
 from ..models.attendance import Attendance
@@ -24,16 +25,21 @@ router = APIRouter(prefix="/sites/analytics", tags=["Site Analytics"])
 
 @router.get("", response_model=MonthlySiteAnalyticsResponse)
 def get_site_monthly_analytics(
-    year: Optional[int] = Query(None),
-    month: Optional[int] = Query(None),
+    year: Optional[int] = Query(None, ge=2000, le=2100),
+    month: Optional[int] = Query(None, ge=1, le=12),
     db: Session = Depends(get_db),
     current_admin: dict = Depends(get_current_admin)
 ):
-    account_id = current_admin["account_id"]
-    today = date.today()
-    target_year = year or today.year
-    target_month = month or today.month
+    today = business_today()
+    return build_site_analytics(db, current_admin["account_id"], year or today.year, month or today.month)
 
+
+def build_site_analytics(db: Session, account_id: int, target_year: int, target_month: int) -> MonthlySiteAnalyticsResponse:
+    """
+    Per-site labour report for one calendar month of one account (also used by the dashboard overview).
+    Uses effective-dated wage rates for every attendance date. Three queries: sites, attendance with
+    workers, wage history.
+    """
     _, last_day = calendar.monthrange(target_year, target_month)
     end_d = date(target_year, target_month, last_day)
 
@@ -41,7 +47,10 @@ def get_site_monthly_analytics(
     sites = db.query(Site).filter(Site.account_id == account_id).order_by(Site.name.asc()).all()
 
     # Query attendance records for target year and month where site_id is not null and work_units > 0
-    attendances = db.query(Attendance).join(Worker, Attendance.worker_id == Worker.id).filter(
+    # contains_eager fills att.worker from this same join (one query instead of one lazy load per worker).
+    attendances = db.query(Attendance).join(Worker, Attendance.worker_id == Worker.id).options(
+        contains_eager(Attendance.worker)
+    ).filter(
         Attendance.account_id == account_id,
         Worker.account_id == account_id,
         Attendance.site_id.isnot(None),

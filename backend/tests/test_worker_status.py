@@ -14,6 +14,7 @@ from app.main import app
 from app.core.database import SessionLocal
 from app.core.security import create_access_token
 from app.models.admin import AdminSettings
+from app.models.worker import Worker
 
 client = TestClient(app)
 
@@ -201,12 +202,25 @@ def run_worker_status_tests():
     finally:
         # Cleanup test entities
         client.delete(f"/api/advances/{adv_id}", headers=demo_headers)
-        client.delete(f"/api/workers/{worker_id}", headers=demo_headers)
+        _purge_test_worker(worker_id)
         print("✔ Step 13: Test entities cleaned up cleanly.")
 
     print("\n=======================================================")
     print("ALL WORKER ACTIVE / INACTIVE STATUS AUDIT TESTS PASSED")
     print("=======================================================\n")
+
+
+def _purge_test_worker(worker_id):
+    """Test cleanup: removes a test worker with its history directly. The API refuses to delete workers that
+    have history (they are deactivated instead), so cleanup cannot go through DELETE /workers."""
+    db = SessionLocal()
+    try:
+        worker = db.get(Worker, worker_id)
+        if worker:
+            db.delete(worker)  # ORM + database cascades remove its attendance, advances and wage history
+            db.commit()
+    finally:
+        db.close()
 
 if __name__ == "__main__":
     run_worker_status_tests()

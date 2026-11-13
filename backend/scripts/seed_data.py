@@ -15,6 +15,8 @@ from app.models.site import Site
 from app.models.attendance import Attendance
 from app.models.advance import Advance
 from app.core.demo_seeder import seed_fictional_demo_data
+from app.core.business_date import business_today
+from app.core.mpin_policy import is_reserved_mpin
 
 def seed():
     print("[SEED] Ensuring tables exist in local database...")
@@ -27,6 +29,8 @@ def seed():
         mpin_to_set = settings.ADMIN_MPIN
         if not mpin_to_set:
             raise SystemExit("[SEED] ADMIN_MPIN must be set explicitly in the environment; there is no default MPIN.")
+        if is_reserved_mpin(mpin_to_set):
+            raise SystemExit("[SEED] ADMIN_MPIN 1234 is reserved for the demo account; choose a different MPIN.")
         if not dad_admin:
             print("[SEED] Initializing Dad Account with the configured ADMIN_MPIN.")
             dad_admin = AdminSettings(
@@ -84,7 +88,7 @@ def seed():
         dad_att_cnt = db.query(Attendance).filter(Attendance.account_id == dad_id).count()
         if dad_att_cnt == 0 and len(dad_workers) > 0 and len(dad_sites) > 0:
             print("[SEED] Seeding Dad's local attendance...")
-            today = date.today()
+            today = business_today()
             for d_offset in range(4, 0, -1):
                 past_d = today - timedelta(days=d_offset)
                 for idx, w in enumerate(dad_workers):
@@ -121,7 +125,7 @@ def seed():
         dad_adv_cnt = db.query(Advance).filter(Advance.account_id == dad_id).count()
         if dad_adv_cnt == 0 and len(dad_workers) >= 3:
             print("[SEED] Seeding Dad's local advances...")
-            today = date.today()
+            today = business_today()
             advances = [
                 Advance(account_id=dad_id, worker_id=dad_workers[0].id, amount=Decimal("1500.00"), date=today - timedelta(days=3), note="Medical expense"),
                 Advance(account_id=dad_id, worker_id=dad_workers[1].id, amount=Decimal("2000.00"), date=today - timedelta(days=2), note="Festival advance"),

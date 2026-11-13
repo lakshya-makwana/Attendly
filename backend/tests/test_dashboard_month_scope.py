@@ -44,8 +44,9 @@ class _FrozenDate(date):
 
 
 def _freeze(day: date):
+    # The dashboard takes "today" from business_today() (India date), so that is what gets frozen.
     _FrozenDate.frozen = day
-    dashboard_module.date = _FrozenDate
+    dashboard_module.business_today = _FrozenDate.today
 
 
 def _build_account(account_type: str, is_demo: bool, n_workers: int, n_attendance: int, first_day: date,
@@ -115,7 +116,7 @@ def _get(path, account):
 def run():
     print("\n=== Dashboard month selection & account scoping tests ===")
     _cleanup()
-    original_date = dashboard_module.date
+    original_today = dashboard_module.business_today
     try:
         admin = _build_account("test_dash_admin", False, 17, 653, date(2026, 9, 23), 600,
                                [("1500", date(2026, 10, 20)), ("400", date(2026, 9, 28))])
@@ -173,7 +174,7 @@ def run():
             assert _get(f"/api/dashboard?{bad}", admin).status_code == 422, bad
         print("✔ Validation: invalid year/month values are rejected with 422.")
     finally:
-        dashboard_module.date = original_date
+        dashboard_module.business_today = original_today
         _cleanup()
     print("\nALL DASHBOARD MONTH SCOPE TESTS PASSED\n")
 

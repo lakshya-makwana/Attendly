@@ -59,10 +59,16 @@ def revoke_sessions(conn, account_id: int) -> int:
     ), {"id": account_id}).rowcount
 
 
+# Same value as app/core/mpin_policy.py (this script deliberately does not import the application).
+RESERVED_DEMO_MPIN = "1234"
+
+
 def validate_mpin(mpin: str) -> str:
     mpin = (mpin or "").strip()
     if not (mpin.isdigit() and 4 <= len(mpin) <= 6):
         raise SystemExit("MPIN must be 4 to 6 numeric digits.")
+    if mpin == RESERVED_DEMO_MPIN:
+        raise SystemExit("MPIN 1234 is reserved for the demo account. Choose a different MPIN.")
     return mpin
 
 

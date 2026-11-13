@@ -7,6 +7,9 @@ from sqlalchemy.orm import Session, selectinload
 from sqlalchemy import extract, func, desc
 from ..core.database import get_db
 from ..core.security import get_current_admin
+from ..services.demo_guard import demo_write_guard, enforce_demo_quota
+from ..core.limits import DEMO_MAX_WORKERS, DEMO_MAX_WAGE_RECORDS_PER_WORKER
+from ..core.business_date import business_today
 from ..models.worker import Worker
 from ..models.attendance import Attendance
 from ..models.advance import Advance
@@ -29,22 +32,23 @@ router = APIRouter(prefix="/workers", tags=["Workers"])
 
 def _sync_worker_current_wage(db: Session, worker: Worker):
     """
-    Synchronizes worker.daily_wage with the active rate effective today.
+    Synchronizes worker.daily_wage with the rate effective today (India date).
     If no rate is effective on or before today, falls back to the earliest recorded rate.
     """
-    today = date.today()
-    wages = db.query(WorkerWageHistory).filter(
-        WorkerWageHistory.account_id == worker.account_id,
-        WorkerWageHistory.worker_id == worker.id
-    ).order_by(WorkerWageHistory.effective_from.asc(), WorkerWageHistory.id.asc()).all()
+    wages = get_worker_wages_map(db, worker.account_id, [worker.id]).get(worker.id, [])
     if wages:
-        applicable = wages[0].daily_wage
-        for w in wages:
-            if w.effective_from <= today:
-                applicable = w.daily_wage
-            else:
-                break
-        worker.daily_wage = applicable
+        worker.daily_wage = resolve_effective_wage(wages, business_today())
+
+
+def _with_current_wage(worker: Worker, wages: list, today: date) -> WorkerResponse:
+    """
+    Response for `worker` whose daily_wage is the rate in effect on `today` according to wage history.
+
+    worker.daily_wage is a cached copy that is only refreshed when wages are edited, so it goes stale
+    once a future-dated rate takes effect. This only changes the response; nothing is written.
+    """
+    response = WorkerResponse.model_validate(worker)
+    return response.model_copy(update={"daily_wage": resolve_effective_wage(wages, today, worker.daily_wage)})
 
 @router.get("", response_model=List[WorkerResponse])
 def get_workers(
@@ -59,15 +63,21 @@ def get_workers(
         query = query.filter(Worker.is_active == is_active)
     elif active_only:
         query = query.filter(Worker.is_active == True)
-    return query.order_by(Worker.name.asc()).all()
+    workers = query.order_by(Worker.name.asc()).all()
+    if not workers:
+        return []
+    today = business_today()
+    wages_map = get_worker_wages_map(db, account_id, [w.id for w in workers])
+    return [_with_current_wage(w, wages_map.get(w.id, []), today) for w in workers]
 
 @router.post("", response_model=WorkerResponse, status_code=status.HTTP_201_CREATED)
 def create_worker(
     worker_in: WorkerCreate,
     db: Session = Depends(get_db),
-    current_admin: dict = Depends(get_current_admin)
+    current_admin: dict = Depends(demo_write_guard)
 ):
     account_id = current_admin["account_id"]
+    enforce_demo_quota(db, current_admin, Worker, DEMO_MAX_WORKERS, "workers")
     worker = Worker(
         account_id=account_id,
         name=worker_in.name.strip(),
@@ -79,7 +89,7 @@ def create_worker(
     db.flush()
 
     # Create initial effective-dated wage history record
-    eff_date = worker_in.effective_from or date.today()
+    eff_date = worker_in.effective_from or business_today()
     initial_wage = WorkerWageHistory(
         account_id=account_id,
         worker_id=worker.id,
@@ -96,7 +106,7 @@ def update_worker(
     worker_id: int,
     worker_in: WorkerUpdate,
     db: Session = Depends(get_db),
-    current_admin: dict = Depends(get_current_admin)
+    current_admin: dict = Depends(demo_write_guard)
 ):
     account_id = current_admin["account_id"]
     worker = db.query(Worker).filter(Worker.id == worker_id, Worker.account_id == account_id).first()
@@ -112,7 +122,7 @@ def update_worker(
 
     if worker_in.daily_wage is not None:
         worker.daily_wage = worker_in.daily_wage
-        today = date.today()
+        today = business_today()
         # Upsert today's wage record
         existing = db.query(WorkerWageHistory).filter(
             WorkerWageHistory.account_id == account_id,
@@ -140,7 +150,7 @@ def update_worker(
 def toggle_worker_status(
     worker_id: int,
     db: Session = Depends(get_db),
-    current_admin: dict = Depends(get_current_admin)
+    current_admin: dict = Depends(demo_write_guard)
 ):
     account_id = current_admin["account_id"]
     worker = db.query(Worker).filter(Worker.id == worker_id, Worker.account_id == account_id).first()
@@ -156,12 +166,31 @@ def toggle_worker_status(
 def delete_worker(
     worker_id: int,
     db: Session = Depends(get_db),
-    current_admin: dict = Depends(get_current_admin)
+    current_admin: dict = Depends(demo_write_guard)
 ):
     account_id = current_admin["account_id"]
     worker = db.query(Worker).filter(Worker.id == worker_id, Worker.account_id == account_id).first()
     if not worker:
         raise HTTPException(status_code=404, detail="Worker not found")
+
+    # Deleting a worker would also erase their attendance, advances and wage history (database cascade), so
+    # only a worker without any history (e.g. added by mistake) can be deleted. Everyone else is deactivated.
+    history = []
+    if db.query(Attendance.id).filter(Attendance.account_id == account_id, Attendance.worker_id == worker_id).first():
+        history.append("attendance")
+    if db.query(Advance.id).filter(Advance.account_id == account_id, Advance.worker_id == worker_id).first():
+        history.append("advances")
+    wage_records = db.query(WorkerWageHistory).filter(
+        WorkerWageHistory.account_id == account_id, WorkerWageHistory.worker_id == worker_id
+    ).count()
+    if wage_records > 1:
+        history.append("wage changes")
+    if history:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"{worker.name} has {', '.join(history)} on record, so they cannot be deleted. "
+                   "Mark them inactive instead; their history is kept.",
+        )
 
     db.delete(worker)
     db.commit()
@@ -194,7 +223,7 @@ def add_or_update_worker_wage(
     worker_id: int,
     wage_in: WorkerWageHistoryCreate,
     db: Session = Depends(get_db),
-    current_admin: dict = Depends(get_current_admin)
+    current_admin: dict = Depends(demo_write_guard)
 ):
     """
     Records a new wage rate effective from a specific date.
@@ -223,6 +252,8 @@ def add_or_update_worker_wage(
         existing.daily_wage = wage_in.daily_wage
         record = existing
     else:
+        enforce_demo_quota(db, current_admin, WorkerWageHistory, DEMO_MAX_WAGE_RECORDS_PER_WORKER,
+                           "wage records per worker", WorkerWageHistory.worker_id == worker_id)
         record = WorkerWageHistory(
             account_id=account_id,
             worker_id=worker_id,
@@ -242,7 +273,7 @@ def delete_worker_wage(
     worker_id: int,
     wage_id: int,
     db: Session = Depends(get_db),
-    current_admin: dict = Depends(get_current_admin)
+    current_admin: dict = Depends(demo_write_guard)
 ):
     account_id = current_admin["account_id"]
     worker = db.query(Worker).filter(Worker.id == worker_id, Worker.account_id == account_id).first()
@@ -285,7 +316,7 @@ def get_worker_detail(
     if not worker:
         raise HTTPException(status_code=404, detail="Worker not found")
 
-    today = date.today()
+    today = business_today()
     target_year = year or today.year
     target_month = month or today.month
 
@@ -365,7 +396,7 @@ def get_worker_detail(
     unique_sites = [s[0] for s in site_names if s[0]]
 
     return WorkerDetailResponse(
-        worker=WorkerResponse.model_validate(worker),
+        worker=_with_current_wage(worker, worker_wages, today),
         current_month=f"{target_year}-{target_month:02d}",
         month_total_work_units=month_work_units,
         month_gross_earnings=gross_earnings,
@@ -394,7 +425,7 @@ def get_worker_monthly_record(
     current_admin: dict = Depends(get_current_admin)
 ):
     account_id = current_admin["account_id"]
-    today = date.today()
+    today = business_today()
     target_year = year if year is not None else today.year
     target_month = month if month is not None else today.month
 

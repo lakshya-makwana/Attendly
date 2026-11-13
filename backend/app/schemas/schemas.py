@@ -2,6 +2,10 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Optional, List
 from pydantic import BaseModel, Field, field_validator
+from pydantic_core import PydanticCustomError
+
+from ..core.limits import MAX_ADVANCE_AMOUNT, MAX_ATTENDANCE_BATCH, MAX_DAILY_WAGE
+from ..core.mpin_policy import RESERVED_MPIN_MESSAGE, is_reserved_mpin
 
 # --- Auth Schemas ---
 class LoginMPINRequest(BaseModel):
@@ -33,6 +37,8 @@ class ChangeMPINRequest(BaseModel):
         v = v.strip()
         if not v.isdigit():
             raise ValueError("New MPIN must contain only numeric digits")
+        if is_reserved_mpin(v):
+            raise PydanticCustomError("reserved_mpin", RESERVED_MPIN_MESSAGE)
         return v
 
 # --- Wage Breakdown & History Schemas ---
@@ -42,7 +48,7 @@ class WageRateBreakdown(BaseModel):
     earnings: Decimal
 
 class WorkerWageHistoryCreate(BaseModel):
-    daily_wage: Decimal = Field(..., ge=0, description="Daily wage in rupees")
+    daily_wage: Decimal = Field(..., ge=0, le=MAX_DAILY_WAGE, description="Daily wage in rupees")
     effective_from: date = Field(..., description="Date from which this wage rate is effective")
 
 class WorkerWageHistoryResponse(BaseModel):
@@ -60,7 +66,7 @@ class WorkerWageHistoryResponse(BaseModel):
 class WorkerBase(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
     phone: Optional[str] = Field(None, max_length=30)
-    daily_wage: Decimal = Field(..., ge=0, description="Daily wage in rupees")
+    daily_wage: Decimal = Field(..., ge=0, le=MAX_DAILY_WAGE, description="Daily wage in rupees")
 
 class WorkerCreate(WorkerBase):
     is_active: Optional[bool] = True
@@ -68,8 +74,8 @@ class WorkerCreate(WorkerBase):
 
 class WorkerUpdate(BaseModel):
     name: Optional[str] = Field(None, min_length=1, max_length=120)
-    phone: Optional[str] = None
-    daily_wage: Optional[Decimal] = Field(None, ge=0)
+    phone: Optional[str] = Field(None, max_length=30)
+    daily_wage: Optional[Decimal] = Field(None, ge=0, le=MAX_DAILY_WAGE)
     is_active: Optional[bool] = None
 
 class WorkerResponse(WorkerBase):
@@ -91,7 +97,7 @@ class SiteCreate(SiteBase):
 
 class SiteUpdate(BaseModel):
     name: Optional[str] = Field(None, min_length=1, max_length=150)
-    address: Optional[str] = None
+    address: Optional[str] = Field(None, max_length=255)
     is_active: Optional[bool] = None
 
 class SiteResponse(SiteBase):
@@ -110,7 +116,7 @@ class AttendanceRecordCreate(BaseModel):
     worker_id: int
     site_id: Optional[int] = None
     work_units: Decimal = Field(..., description="0, 0.5, 1, 1.5, or 2")
-    notes: Optional[str] = None
+    notes: Optional[str] = Field(None, max_length=255)
 
     @field_validator("work_units")
     @classmethod
@@ -123,7 +129,7 @@ class AttendanceRecordCreate(BaseModel):
 
 class AttendanceBatchSaveRequest(BaseModel):
     date: date
-    records: List[AttendanceRecordCreate]
+    records: List[AttendanceRecordCreate] = Field(..., max_length=MAX_ATTENDANCE_BATCH)
 
 class AttendanceResponse(BaseModel):
     id: int
@@ -159,7 +165,7 @@ class DailyAttendanceResponse(BaseModel):
 # --- Advance Schemas ---
 class AdvanceCreate(BaseModel):
     worker_id: int
-    amount: Decimal = Field(..., gt=0, description="Amount in rupees")
+    amount: Decimal = Field(..., gt=0, le=MAX_ADVANCE_AMOUNT, description="Amount in rupees")
     date: date
     note: Optional[str] = Field(None, max_length=255)
 
@@ -274,6 +280,25 @@ class DashboardMetricsResponse(BaseModel):
     current_month_gross: Decimal
     current_month_advances: Decimal
     current_month_net: Decimal
+
+class SiteSummaryItem(BaseModel):
+    site_id: int
+    site_name: str
+    address: Optional[str] = None
+    is_active: bool
+    unique_worker_count: int
+    total_work_units: Decimal
+    total_labour_expense: Decimal
+
+class DashboardSiteSummary(BaseModel):
+    total_sites_used: int
+    total_unique_workers: int
+    total_work_units: Decimal
+    total_labour_expense: Decimal
+    sites: List[SiteSummaryItem]
+
+class DashboardOverviewResponse(DashboardMetricsResponse):
+    site_summary: DashboardSiteSummary
 
 # --- Site Analytics Schemas ---
 class SiteDateWorkDetail(BaseModel):

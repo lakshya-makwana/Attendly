@@ -5,6 +5,8 @@ from sqlalchemy.orm import Session, selectinload
 from sqlalchemy import desc
 from ..core.database import get_db
 from ..core.security import get_current_admin
+from ..services.demo_guard import demo_write_guard, enforce_demo_quota
+from ..core.limits import DEMO_MAX_ADVANCES
 from ..models.worker import Worker
 from ..models.advance import Advance
 from ..schemas.schemas import AdvanceCreate, AdvanceResponse
@@ -54,7 +56,7 @@ def get_advances(
 def record_advance(
     advance_in: AdvanceCreate,
     db: Session = Depends(get_db),
-    current_admin: dict = Depends(get_current_admin)
+    current_admin: dict = Depends(demo_write_guard)
 ):
     account_id = current_admin["account_id"]
     worker = db.query(Worker).filter(
@@ -63,6 +65,7 @@ def record_advance(
     ).first()
     if not worker:
         raise HTTPException(status_code=404, detail="Worker not found")
+    enforce_demo_quota(db, current_admin, Advance, DEMO_MAX_ADVANCES, "advance records")
 
     adv = Advance(
         account_id=account_id,
@@ -89,7 +92,7 @@ def record_advance(
 def delete_advance(
     advance_id: int,
     db: Session = Depends(get_db),
-    current_admin: dict = Depends(get_current_admin)
+    current_admin: dict = Depends(demo_write_guard)
 ):
     account_id = current_admin["account_id"]
     adv = db.query(Advance).filter(

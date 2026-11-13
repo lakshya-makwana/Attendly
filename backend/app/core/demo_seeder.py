@@ -1,6 +1,7 @@
 from datetime import date, timedelta
 from decimal import Decimal
 from sqlalchemy.orm import Session
+from .business_date import business_today
 from ..models.worker import Worker
 from ..models.site import Site
 from ..models.attendance import Attendance
@@ -42,7 +43,7 @@ def seed_fictional_demo_data(db: Session, demo_account_id: int):
                 account_id=demo_account_id,
                 worker_id=w.id,
                 daily_wage=w.daily_wage,
-                effective_from=date.today() - timedelta(days=60)
+                effective_from=business_today() - timedelta(days=60)
             ) for w in demo_workers
         ]
         db.add_all(wage_history_entries)
@@ -53,7 +54,7 @@ def seed_fictional_demo_data(db: Session, demo_account_id: int):
     # 3. Fictional Attendance across multiple dates with work units (0, 0.5, 1, 1.5, 2)
     existing_att = db.query(Attendance).filter(Attendance.account_id == demo_account_id).count()
     if existing_att == 0 and len(workers) >= 5 and len(sites) >= 3:
-        today = date.today()
+        today = business_today()
         # Work units cycle: 1.0, 0.5, 1.5, 2.0, 0.0
         unit_patterns = [
             [Decimal("1.0"), Decimal("1.0"), Decimal("1.5"), Decimal("0.5"), Decimal("1.0")], # today
@@ -95,7 +96,7 @@ def seed_fictional_demo_data(db: Session, demo_account_id: int):
     # 4. Fictional Advances
     existing_adv = db.query(Advance).filter(Advance.account_id == demo_account_id).count()
     if existing_adv == 0 and len(workers) >= 4:
-        today = date.today()
+        today = business_today()
         demo_advances = [
             Advance(
                 account_id=demo_account_id,

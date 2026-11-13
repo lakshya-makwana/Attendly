@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 import calendar
 from ..core.database import get_db
 from ..core.security import get_current_admin
+from ..core.business_date import business_today
 from ..models.worker import Worker
 from ..models.attendance import Attendance
 from ..models.advance import Advance
@@ -107,8 +108,8 @@ def compute_payroll_for_range(db: Session, account_id: int, start_d: date, end_d
 
 @router.get("/monthly", response_model=MonthlyPayrollResponse)
 def get_monthly_payroll(
-    year: Optional[int] = Query(None),
-    month: Optional[int] = Query(None),
+    year: Optional[int] = Query(None, ge=2000, le=2100),
+    month: Optional[int] = Query(None, ge=1, le=12),
     db: Session = Depends(get_db),
     current_admin: dict = Depends(get_current_admin)
 ):
@@ -118,7 +119,7 @@ def get_monthly_payroll(
     Historical months remain permanently available in payroll history.
     """
     account_id = current_admin["account_id"]
-    today = date.today()
+    today = business_today()
     target_year = year or today.year
     target_month = month or today.month
 

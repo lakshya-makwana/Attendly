@@ -13,6 +13,7 @@ enforce_test_database()
 from app.main import app
 from app.core.database import SessionLocal
 from app.models.attendance import Attendance
+from app.models.worker import Worker
 
 client = TestClient(app)
 
@@ -150,13 +151,26 @@ def run_functional_improvement_1_tests():
         db.query(Attendance).filter(Attendance.worker_id.in_([w1_id, w2_id])).delete(synchronize_session=False)
         db.commit()
         db.close()
-        client.delete(f"/api/workers/{w1_id}", headers=headers)
-        client.delete(f"/api/workers/{w2_id}", headers=headers)
+        _purge_test_worker(w1_id)
+        _purge_test_worker(w2_id)
         print("✔ Step 9: Cleaned up test workers and records cleanly.")
 
     print("\n=======================================================")
     print("ALL FUNCTIONAL IMPROVEMENT #1 TESTS PASSED SUCCESSFULLY")
     print("=======================================================\n")
+
+
+def _purge_test_worker(worker_id):
+    """Test cleanup: removes a test worker with its history directly. The API refuses to delete workers that
+    have history (they are deactivated instead), so cleanup cannot go through DELETE /workers."""
+    db = SessionLocal()
+    try:
+        worker = db.get(Worker, worker_id)
+        if worker:
+            db.delete(worker)  # ORM + database cascades remove its attendance, advances and wage history
+            db.commit()
+    finally:
+        db.close()
 
 if __name__ == "__main__":
     run_functional_improvement_1_tests()

@@ -329,13 +329,26 @@ def run_security_tests():
 
     # Clean up test entities created by Demo
     client.delete(f"/api/advances/{demo_adv_id}", headers=demo_headers)
-    client.delete(f"/api/workers/{new_demo_worker_id}", headers=demo_headers)
+    _purge_test_worker(new_demo_worker_id)
     client.delete(f"/api/sites/{new_demo_site_id}", headers=demo_headers)
     print("✔ Test 16: Demo test entities cleaned up cleanly.")
 
     print("\n=======================================================")
     print("ALL 16 CROSS-ACCOUNT SECURITY AUDIT TESTS PASSED (100%)")
     print("=======================================================\n")
+
+
+def _purge_test_worker(worker_id):
+    """Test cleanup: removes a test worker with its history directly. The API refuses to delete workers that
+    have history (they are deactivated instead), so cleanup cannot go through DELETE /workers."""
+    db = SessionLocal()
+    try:
+        worker = db.get(Worker, worker_id)
+        if worker:
+            db.delete(worker)  # ORM + database cascades remove its attendance, advances and wage history
+            db.commit()
+    finally:
+        db.close()
 
 if __name__ == "__main__":
     run_security_tests()
