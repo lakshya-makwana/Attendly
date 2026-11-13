@@ -8,7 +8,10 @@ This document provides a technical reference for the **Attendly Backend API**, b
 
 - **Base URL (Local)**: `http://localhost:8001` (proxied via Vite on `/api`)
 - **Base URL (Production)**: `https://<your-vercel-domain>/api` (routed natively via `vercel.json`)
-- **Interactive Documentation**: Available at `/docs` (Swagger UI) and `/redoc` (ReDoc)
+- **Interactive Documentation**: `/docs` (Swagger UI), `/redoc` and `/openapi.json` in **local development only**; hosted (production and preview) deployments do not serve them
+- **Dates**: "today" and the default month are the India date (Asia/Kolkata), whatever the server's clock; stored timestamps are UTC
+- **Validation**: invalid input returns `422` with a list of field errors. Bounds: daily wage ≤ ₹1,00,000; advance ≤ ₹10,00,000; ≤ 500 records per attendance save; text fields limited to their column sizes
+- **Demo account limits**: the shared demo account may hold at most 30 workers, 15 sites, 300 advances, 3,000 attendance records and 24 wage records per worker (`403` beyond that), and accepts at most 60 changes and 20 demo logins per minute per client (`429` with `Retry-After`). The admin account has no such limits
 - **Data Format**: `application/json` for requests and responses
 - **Authentication**: Bearer JWT token in the `Authorization` header (`Authorization: Bearer <token>`)
 
@@ -139,6 +142,24 @@ This document provides a technical reference for the **Attendly Backend API**, b
 }
 ```
 
+### 3.2 Get Dashboard Overview (used by the app)
+- **Method**: `GET`
+- **Route**: `/api/dashboard/overview?year=2026&month=10` (both optional; default: current India month)
+- **Auth Required**: Yes
+- **Response**: `200 OK` — every field of 3.1, plus a per-site summary for the same month (the figures of 9.1 without the per-worker and per-date detail). One request replaces `/api/dashboard` + `/api/sites/analytics` on the Dashboard screen.
+```json
+{
+  "today": "2026-10-15", "active_workers": 16, "...": "all fields of 3.1",
+  "site_summary": {
+    "total_sites_used": 2, "total_unique_workers": 11, "total_work_units": 182.5, "total_labour_expense": 127750.0,
+    "sites": [
+      { "site_id": 4, "site_name": "Andheri Residential", "address": "Sector 4", "is_active": true,
+        "unique_worker_count": 8, "total_work_units": 120.0, "total_labour_expense": 84000.0 }
+    ]
+  }
+}
+```
+
 ---
 
 ## 4. Workers Endpoints
@@ -251,7 +272,7 @@ This document provides a technical reference for the **Attendly Backend API**, b
 - **Route**: `/api/workers/{worker_id}`
 - **Auth Required**: Yes
 - **Response**: `200 OK` (`{"message": "Worker deleted successfully"}`)
-*Note*: Cascades deletion to associated attendance and advance records.
+- **Error**: `409 Conflict` when the worker has any attendance (including days marked absent), advances, or wage changes. Deleting would erase that history, so mark the worker inactive instead (4.5). Only a worker with no history (for example one added by mistake) can be deleted.
 
 ---
 

@@ -144,6 +144,15 @@ Distinct JWT secrets matter as much as distinct databases: with a shared secret,
 - **Separate Neon project** (recommended): fully isolated, contains no production data. Tables are created by the app on first start; then apply `backend/scripts/migrate_auth_security.sql` and bootstrap with a Preview-scoped `ADMIN_MPIN` or `backend/scripts/seed_data.py`.
 - **Neon branch of production**: writes never reach production, and the branch has its own `ep-…` host, so the guard below allows it. But it contains a **copy of production data** (worker names, phone numbers, wages); treat it as production-sensitive.
 
+**Current state (checked 13 Nov 2026 with `vercel env ls`, values not read):** `DATABASE_URL` and `JWT_SECRET` are each a single variable scoped to **Production and Preview**. The code guard below already stops a Preview deployment from connecting to the production database, but Preview still shares the production JWT secret. Apply steps 1–3 above.
+
+**Verify the separation without revealing any value:**
+1. `vercel env ls` (or the dashboard list) must show `DATABASE_URL` and `JWT_SECRET` **twice each**: one row scoped to *Production* only and one to *Preview* only. Values are shown as hidden/encrypted; do not use `vercel env pull` for this.
+2. Compare the two JWT secrets by fingerprint only. Reveal each value in the dashboard, then in a terminal:
+   `read -rs "S?Paste secret (hidden): "; echo; printf %s "$S" | shasum -a 256 | cut -c1-16; unset S; pbcopy < /dev/null`
+   The two fingerprints must differ.
+3. Push a branch and open its Preview deployment's runtime logs: the first request prints `[DATABASE SAFETY] Connected to database target: <host> (deployment environment: preview)`. The host must **not** be the production endpoint (`ep-still-queen…`, with or without `-pooler`). If Preview still inherits the production URL, the deployment refuses to start instead; that is the guard working, not an outage.
+
 **Guard in code** (`backend/app/core/config.py`): any database host matching the production Neon endpoint is refused unless the deployment environment is production. On Vercel that is decided only by the system variable `VERCEL_ENV`; if it is missing the app fails closed. A Preview that inherits the production `DATABASE_URL` therefore refuses to start instead of connecting. The startup log shows which environment connected where, for example `[DATABASE SAFETY] Connected to database target: <host> (deployment environment: preview)`.
 
 > [!TIP]
@@ -204,10 +213,19 @@ git status
 
 ### Post-Deployment Verification Steps:
 1. **Health Check**: Open `https://<your-vercel-domain>/health` &rarr; verify `{"status": "healthy"}`.
-2. **API Documentation**: Open `https://<your-vercel-domain>/docs` &rarr; verify Swagger UI renders.
+2. **API documentation is not exposed**: hosted deployments disable `/docs`, `/redoc` and `/openapi.json` (they are available only in local development at `http://localhost:8001/docs`).
 3. **Authentication**: Open `https://<your-vercel-domain>/login` &rarr; enter your MPIN &rarr; dashboard loads.
 4. **Client-Side Refresh**: Navigate to `/attendance` and `/payroll` &rarr; press browser reload &rarr; confirm no 404 error occurs.
 5. **Data Flow**: Add a test worker or check-in &rarr; verify instantaneous update and ledger persistence.
+6. **Headers** (read-only):
+   ```bash
+   D=https://<your-vercel-domain>
+   curl -sI $D/login | grep -iE 'content-security-policy|x-frame-options|x-content-type-options|referrer-policy|cache-control'
+   curl -sI "$D$(curl -s $D/login | grep -oE '/assets/index-[^"]+\.js')" | grep -i cache-control   # public, max-age=31536000, immutable
+   curl -sI $D/sw.js | grep -i cache-control                                                        # no-cache
+   ```
+   `vercel.json` defines these headers; the Vercel "services" setup is new, so confirm they are actually applied after the first deployment. If the CSP header is missing, nothing breaks, but the protection it adds is absent.
+7. **Exports and printing**: on the Payroll page, export the monthly payroll as PDF and Excel and check that workers and totals appear; on iPhone, print a salary slip from the home-screen app.
 
 ---
 
@@ -317,7 +335,11 @@ Attendly is engineered as an offline-capable, standalone mobile Progressive Web 
 
 ### PWA Components:
 - **Web App Manifest**: [`frontend/public/manifest.json`](file:///Users/lakshya/Documents/Attendly/frontend/public/manifest.json) defines app name (`Attendly`), theme color (`#0F172A`), background color (`#FFFFFF`), display mode (`standalone`), and app icons.
-- **Service Worker**: [`frontend/public/sw.js`](file:///Users/lakshya/Documents/Attendly/frontend/public/sw.js) caches core static assets for offline performance. Registered in `frontend/src/main.jsx` for all production builds (`!import.meta.env.DEV`).
+- **Service Worker**: [`frontend/public/sw.js`](file:///Users/lakshya/Documents/Attendly/frontend/public/sw.js), registered in `frontend/src/main.jsx` for production builds. API responses are never cached, so attendance and money figures are always live.
+  - Page navigations are answered from the cached app shell (`index.html`) instantly and offline; the shell is refreshed in the background, so a new deployment is used from the next launch.
+  - `/assets/*` (content-hashed file names) are cache-first; Vercel serves them with `Cache-Control: public, max-age=31536000, immutable`. `index.html` and `sw.js` are always revalidated.
+  - Bump `CACHE_NAME` in `sw.js` to discard every previously cached file (old caches are deleted on activation).
+  - Every page after login is a separate file, prefetched in the background once the app is idle. If a page file cannot be downloaded, the page shows "This page couldn't load" with **Try again** / **Reload app** (at most one automatic reload per 30 s, so there is never a reload loop).
 - **Icons**:
   - `pwa-192x192.png`, `icon-192.png`, `icon-maskable-192.png`
   - `pwa-512x512.png`, `icon-512.png`, `icon-maskable-512.png`
@@ -343,6 +365,37 @@ Attendly uses a calendar-month payroll model designed specifically for field lab
 - **Automatic Calendar Month Reset**: Payroll calculations run from the 1st through the last day of each calendar month. When a new month begins, payroll metrics automatically start from ₹0.
 - **Permanent Historical Preservation**: Past calendar months remain permanently selectable and fully detailed in the Payroll History ledger.
 - **Zero Data Loss**: Monthly resets are non-destructive; all underlying attendance logs, advance records, worker wage histories, and site links remain permanently intact.
+
+---
+
+## 11. Performance Configuration (Neon and Vercel)
+
+These are dashboard settings; nothing here is changed by code. Measure before and after each change: Vercel → Logs shows each request's duration, and every **cold start** prints one `[DATABASE SAFETY] Connected to database target: …` line (Hobby keeps runtime logs for about an hour, so check right after using the app).
+
+### Neon pooled connection (recommended)
+Production currently connects to the **direct** endpoint (`ep-still-queen-b3uthjn5.c-4.ap-southeast-1.aws.neon.tech`). Serverless functions open a new database connection on every cold start; Neon's pooler (PgBouncer) is designed for that and Neon recommends it for serverless.
+
+- **Compatibility (reviewed):** SQLAlchemy 2 with psycopg2 uses no server-side prepared statements; the only advisory locks are transaction-scoped (`pg_advisory_xact_lock`); row locks (`SELECT … FOR UPDATE` in the MPIN throttle) run inside one transaction; nothing uses session state (`SET`, `LISTEN`, temporary tables). All of this works in the pooler's transaction mode. The SQLAlchemy pool settings (`pool_pre_ping`, `pool_recycle=300`) are fine with the pooler.
+- **Production `DATABASE_URL`:** identical to the current value except that `-pooler` is appended to the endpoint ID in the host name:
+  `postgresql://<same user>:<same password>@ep-still-queen-b3uthjn5-pooler.c-4.ap-southeast-1.aws.neon.tech/neondb?sslmode=require`
+  (Neon console → Connect → enable "Connection pooling" shows the exact string.) The production guard recognises the pooled host as production, so Preview stays locked out.
+- **Keep the direct URL** for `pg_dump`, migrations (`scripts/migrate_*.sql`) and `scripts/admin_recovery.py`.
+- **Change and verify:** edit only the Production-scoped `DATABASE_URL` → Redeploy production → open the app, log in, open Dashboard and Payroll → in the runtime logs the `[DATABASE SAFETY]` line shows the `-pooler` host.
+- **Roll back:** put the previous value back and redeploy, or use *Instant Rollback* to the previous deployment (deployments keep the environment they were built with).
+
+### Vercel Fluid Compute
+- **Where:** Project → Settings → Functions → *Fluid Compute* (on by default for projects created since 2025; check this project).
+- **Benefits:** one warm instance serves several requests at once and instances are reused, so fewer requests pay a cold start (Python start-up plus a new database connection). The Dashboard now needs one request instead of two, which also avoids starting a second instance.
+- **Limitations:** requests share an instance's memory. This code is safe for that (database sessions are per request; the in-memory demo rate limiter is thread-safe; MPIN throttling is enforced in the database). It does not remove the first cold start after idle time.
+- **Cost:** billed by active CPU time and memory rather than wall-clock time; I/O-bound apps such as Attendly usually cost the same or less. Check Vercel's current pricing; on Hobby the usage must stay within the included limits.
+
+### Neon scale-to-zero
+- **Where:** Neon console → Branches → production branch → Compute → *Edit* (scale-to-zero / suspend timeout). Monitoring → Compute graphs show when the compute was idle and when it woke.
+- **Effect:** after a few minutes without queries the compute suspends; the next query waits for it to wake (typically a few hundred milliseconds). With sporadic use, the first screen of most sessions pays this once.
+- **Worth keeping it always on?** Only if the logs show the first request of a session is consistently slow because of the wake-up. An always-on minimum compute runs around the clock and is billed for every hour; on the Free plan scale-to-zero cannot be disabled. For a single-family business app, accepting one short wake-up per session is usually the better trade.
+
+### Startup table check (unchanged)
+`backend/app/main.py` still runs `Base.metadata.create_all()` when an instance starts (a few catalog queries per cold start). It is deliberately unchanged; removing it needs a separate decision.
 
 ---
 
