@@ -140,6 +140,24 @@ test('chunk-load errors from Chrome, Safari and Firefox are recognised; other er
   assert.ok(!isChunkLoadError(new TypeError("Cannot read properties of undefined (reading 'map')")));
 });
 
+test('vercel.json: SPA rewrites cover Materials nested routes and Analytics before catch-all while preserving API routing', () => {
+  const sources = vercelConfig.rewrites.map((r) => r.source);
+  const catchAllIdx = sources.indexOf('/(.*)');
+  assert.ok(catchAllIdx > 0);
+  for (const required of ['/api', '/api/:path*', '/analytics', '/materials/:path*', '/materials']) {
+    const idx = sources.indexOf(required);
+    assert.ok(idx >= 0 && idx < catchAllIdx, `${required} must precede catch-all rewrite`);
+  }
+  const materialsWildcard = vercelConfig.rewrites.find((r) => r.source === '/materials/:path*');
+  const materialsRoot = vercelConfig.rewrites.find((r) => r.source === '/materials');
+  assert.equal(materialsWildcard.destination, '/index.html');
+  assert.equal(materialsRoot.destination, '/index.html');
+  for (const nested of ['/materials', '/materials/report', '/materials/vendors/1', '/materials/purchases/1', '/analytics']) {
+    assert.ok(headerValue(nested, 'Content-Security-Policy'));
+    assert.equal(headerValue(nested, 'X-Frame-Options'), 'DENY');
+  }
+});
+
 test('printable site report shows each worker labour cost (labour_expense) and it reconciles with the site total', () => {
   const site = { site_name: 'Andheri', unique_worker_count: 2, total_work_units: '3.5', total_labour_expense: '2450.00',
     workers: [

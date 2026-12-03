@@ -9,7 +9,7 @@
 // - Other same-origin static files (icons, manifest): stale-while-revalidate.
 //
 // Bump CACHE_NAME to discard every previously cached response (old caches are deleted on activate).
-const CACHE_NAME = 'attendly-v4';
+const CACHE_NAME = 'attendly-v5';
 const SHELL_URL = '/index.html';
 
 const PRECACHE_URLS = [

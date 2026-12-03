@@ -62,6 +62,14 @@
       "destination": "/index.html"
     },
     {
+      "source": "/materials/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/materials",
+      "destination": "/index.html"
+    },
+    {
       "source": "/(.*)",
       "destination": {
         "service": "frontend"
