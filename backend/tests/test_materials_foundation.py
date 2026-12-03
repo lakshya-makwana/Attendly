@@ -11,7 +11,14 @@ from sqlalchemy import inspect
 from app.core.database import Base, engine, SessionLocal
 from app.models import AdminSettings, Site, Worker, Attendance, Advance, WorkerWageHistory
 from app.core.security import create_access_token
-from scripts.migrate_materials import NEW_TABLES, apply
+from scripts.migrate_materials import (
+    NEW_TABLES,
+    apply,
+    fingerprints,
+    validate_migration_url,
+    verify,
+    verify_database_identity,
+)
 
 
 def prepare():
@@ -64,6 +71,101 @@ class FoundationTests(unittest.TestCase):
         with engine.begin() as conn:
             self.assertTrue(apply(conn)['preserved'])
         self.assertEqual(len(inspect(engine).get_foreign_keys('vendor_payment_allocations')), 5)
+
+    def test_migration_url_ssl_allowlist_and_rejection_rules(self):
+        secret_pw = 'SuperSecretTestPass991!'
+        accepted, meta = validate_migration_url(
+            f'postgres://neon_user:{secret_pw}@ep-example-pool.ap-southeast-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require',
+            confirm_host='ep-example-pool.ap-southeast-1.aws.neon.tech',
+            confirm_database='neondb',
+            production_approved=True,
+            environ={},
+        )
+        self.assertEqual(accepted.drivername, 'postgresql')
+        self.assertEqual(meta['sslmode'], 'require')
+        self.assertEqual(meta['channel_binding'], 'require')
+
+        accepted_verify, _ = validate_migration_url(
+            f'postgresql://neon_user:{secret_pw}@ep-example.aws.neon.tech/neondb?sslmode=verify-full&channel_binding=prefer',
+            confirm_host='ep-example.aws.neon.tech',
+            confirm_database='neondb',
+            production_approved=True,
+            environ={},
+        )
+        self.assertEqual(accepted_verify.query.get('sslmode'), 'verify-full')
+
+        local_ok, _ = validate_migration_url(
+            'postgresql://attendly_local@127.0.0.1:55439/attendly_materials_test',
+            confirm_host='127.0.0.1',
+            confirm_database='attendly_materials_test',
+            production_approved=False,
+            environ={},
+        )
+        self.assertEqual(local_ok.host, '127.0.0.1')
+
+        rejected_cases = [
+            ('postgresql://u:p@ep-example.aws.neon.tech/neondb?sslmode=require', 'ep-example.aws.neon.tech', 'neondb', False, {}),
+            ('postgresql://u:p@ep-example.aws.neon.tech/neondb', 'ep-example.aws.neon.tech', 'neondb', True, {}),
+            (f'postgresql://u:{secret_pw}@ep-example.aws.neon.tech/neondb?sslmode=disable', 'ep-example.aws.neon.tech', 'neondb', True, {}),
+            (f'postgresql://u:{secret_pw}@ep-example.aws.neon.tech/neondb?sslmode=prefer', 'ep-example.aws.neon.tech', 'neondb', True, {}),
+            (f'postgresql://u:{secret_pw}@ep-example.aws.neon.tech/neondb?sslmode=require&channel_binding=disable', 'ep-example.aws.neon.tech', 'neondb', True, {}),
+            (f'postgresql://u:{secret_pw}@ep-example.aws.neon.tech/neondb?sslmode=require&host=evil.example.com', 'ep-example.aws.neon.tech', 'neondb', True, {}),
+            (f'postgresql://u:{secret_pw}@ep-example.aws.neon.tech/neondb?sslmode=require&port=6432', 'ep-example.aws.neon.tech', 'neondb', True, {}),
+            (f'postgresql://u:{secret_pw}@ep-example.aws.neon.tech/neondb?sslmode=require&service=prod', 'ep-example.aws.neon.tech', 'neondb', True, {}),
+            (f'postgresql://u:{secret_pw}@ep-example.aws.neon.tech/neondb?sslmode=require&options=endpoint%3Dep-x', 'ep-example.aws.neon.tech', 'neondb', True, {}),
+            (f'postgresql://u:{secret_pw}@ep-example.aws.neon.tech/neondb?sslmode=require&unknown_param=1', 'ep-example.aws.neon.tech', 'neondb', True, {}),
+            (f'postgresql://u:{secret_pw}@ep-example.aws.neon.tech/neondb?sslmode=require&sslmode=disable', 'ep-example.aws.neon.tech', 'neondb', True, {}),
+            ('postgresql://attendly_local@127.0.0.1:55439/attendly_materials_test', '127.0.0.1', 'attendly_materials_test', False, {'PGHOST': 'evil.com'}),
+            ('postgresql://attendly_local@127.0.0.1:55439/attendly_materials_test', '127.0.0.1', 'attendly_materials_test', False, {'PGSSLMODE': 'disable'}),
+            (f'postgresql://u:{secret_pw}@ep-example.aws.neon.tech/neondb?sslmode=require', 'other.host', 'neondb', True, {}),
+        ]
+        for raw, c_host, c_db, approved, env in rejected_cases:
+            with self.assertRaises(SystemExit) as ctx:
+                validate_migration_url(raw, c_host, c_db, production_approved=approved, environ=env)
+            self.assertNotIn(secret_pw, str(ctx.exception))
+
+    def test_migration_repeatable_read_snapshot_and_fingerprint_sensitivity(self):
+        import psycopg2
+        from sqlalchemy import text
+        with engine.connect().execution_options(isolation_level='REPEATABLE READ') as conn:
+            with conn.begin():
+                identity = verify_database_identity(conn, engine.url.database)
+                self.assertEqual(identity['database'], engine.url.database)
+                before = fingerprints(conn)
+                # Concurrent committed write on an unrelated site must not poison the snapshot
+                c2 = psycopg2.connect(str(engine.url))
+                c2.autocommit = True
+                try:
+                    with c2.cursor() as cur:
+                        cur.execute(
+                            'INSERT INTO sites (account_id, name, is_active) VALUES (%s, %s, true)',
+                            (self.a, f'Concurrent site {uuid4().hex[:6]}'),
+                        )
+                finally:
+                    c2.close()
+                result = apply(conn)
+                self.assertTrue(result['preserved'])
+                self.assertEqual(before, result['after'])
+                self.assertEqual(set(result['schema_summary']), set(NEW_TABLES))
+                self.assertGreaterEqual(result['schema_summary']['vendor_payment_allocations']['foreign_keys'], 5)
+                self.assertGreaterEqual(result['schema_summary']['material_purchases']['check_constraints'], 2)
+
+        # Verify SHA-256 fingerprint detects equal-row-count mutations before commit
+        with SessionLocal() as db:
+            row = db.query(Site).filter_by(id=self.site).one()
+            original_name = row.name
+        with engine.connect().execution_options(isolation_level='REPEATABLE READ') as conn:
+            with conn.begin():
+                fp_before = fingerprints(conn)
+                conn.execute(text('UPDATE sites SET name = :n WHERE id = :id'), {'n': 'Mutated name', 'id': self.site})
+                fp_after = fingerprints(conn)
+                self.assertEqual(fp_before['sites']['rows'], fp_after['sites']['rows'])
+                self.assertNotEqual(fp_before['sites']['sha256'], fp_after['sites']['sha256'])
+                conn.rollback()
+        with SessionLocal() as db:
+            self.assertEqual(db.query(Site).filter_by(id=self.site).one().name, original_name)
+        with engine.connect() as conn:
+            verify(conn)
 
     def test_categories_defaults_rename_deactivate_duplicate_and_isolation(self):
         rows = client.get('/api/materials/categories', headers=self.headers).json()
