@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from .core.database import engine, Base
 from .core.config import settings
-from .api import auth, workers, sites, attendance, advances, payroll, dashboard, analytics
+from .api import auth, workers, sites, attendance, advances, payroll, dashboard, analytics, materials
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -64,6 +64,7 @@ app.include_router(attendance.router, prefix="/api")
 app.include_router(advances.router, prefix="/api")
 app.include_router(payroll.router, prefix="/api")
 app.include_router(analytics.router, prefix="/api")
+app.include_router(materials.router, prefix="/api")
 
 @app.get("/")
 def root():

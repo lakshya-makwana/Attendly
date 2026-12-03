@@ -103,6 +103,11 @@ def delete_site(
             detail=f"Cannot delete '{site.name}' because it has {attendance_count} historical attendance records. Please deactivate the site instead."
         )
 
+    from ..models.materials import MaterialPurchase, VendorOpeningBalance
+    if (db.query(MaterialPurchase.id).filter_by(account_id=account_id, site_id=site_id).first()
+            or db.query(VendorOpeningBalance.id).filter_by(account_id=account_id, site_id=site_id).first()):
+        raise HTTPException(status_code=400, detail="This site has Materials history. Deactivate it instead.")
+
     db.delete(site)
     db.commit()
     return {"message": f"Site '{site.name}' deleted successfully"}
