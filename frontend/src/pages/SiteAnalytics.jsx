@@ -1,772 +1,511 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import React, {useState, useEffect, useCallback} from 'react';
+import {useNavigate, useSearchParams} from 'react-router-dom';
 import {
-  Box,
-  Typography,
-  Card,
-  Button,
-  IconButton,
-  Select,
-  MenuItem,
-  FormControl,
-  CircularProgress,
   Alert,
+  Box,
+  Button,
+  Card,
+  CircularProgress,
+  FormControl,
+  IconButton,
+  MenuItem,
+  Select,
   Snackbar,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions
+  Typography,
 } from '@mui/material';
 import {
   ChevronLeft as PrevIcon,
   ChevronRight as NextIcon,
   LocationCityOutlined as SitesIcon,
-  FileDownloadOutlined as ExportIcon
 } from '@mui/icons-material';
 import api from '../api/client';
-import { usePrint } from '../utils/usePrint';
-import { generateSiteReportHtml } from '../utils/printableDocument';
-import { exportSiteReportPdf } from '../utils/pdfExport';
-import { exportSiteReportExcel } from '../utils/excelExport';
-import ExportFormatModal from '../components/ExportFormatModal';
-import { formatCurrency } from '../utils/formatters';
-import { inr } from '../utils/materials';
+import SiteExpenseReportDialog from '../components/SiteExpenseReportDialog';
+import {inr, materialColors} from '../utils/materials';
+import {formatDateIndian} from '../utils/dateUtils';
+
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
 
 const SiteAnalytics = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const currentDate = new Date();
 
-  const initialYear = parseInt(searchParams.get('year')) || currentDate.getFullYear();
-  const initialMonth = parseInt(searchParams.get('month')) || currentDate.getMonth() + 1;
+  const initialYear = parseInt(searchParams.get('year'), 10) || currentDate.getFullYear();
+  const initialMonth = parseInt(searchParams.get('month'), 10) || currentDate.getMonth() + 1;
+  const initialScope = searchParams.get('scope') === 'lifetime' ? 'lifetime' : 'month';
 
+  const [scope, setScope] = useState(initialScope);
   const [selectedYear, setSelectedYear] = useState(initialYear);
   const [selectedMonth, setSelectedMonth] = useState(initialMonth);
   const [analyticsData, setAnalyticsData] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  // Detail Modal for a specific site
   const [selectedSite, setSelectedSite] = useState(null);
   const [detailModalOpen, setDetailModalOpen] = useState(false);
+  const [snackbar, setSnackbar] = useState({open: false, message: '', severity: 'success'});
 
-  // Export format selection modal state
-  const [exportModalOpen, setExportModalOpen] = useState(false);
-  const [isExporting, setIsExporting] = useState(false);
-  const [exportingFormat, setExportingFormat] = useState(null);
-
-  const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' });
-  const { triggerPrint, cleanup: cleanupPrint } = usePrint({
-    onNotification: useCallback((notice) => setSnackbar({ open: true, ...notice }), [])
-  });
-
-  // Manage body classes for clean printing of the site report modal
-  useEffect(() => {
-    if (detailModalOpen) {
-      document.body.classList.add('site-report-open', 'printing-site-report', 'print-modal-open');
-    } else {
-      document.body.classList.remove('site-report-open', 'printing-site-report', 'print-modal-open');
-    }
-    return () => {
-      document.body.classList.remove('site-report-open', 'printing-site-report', 'print-modal-open');
-    };
-  }, [detailModalOpen]);
-
-  const handleCloseDetailModal = useCallback(() => {
-    cleanupPrint();
-    setDetailModalOpen(false);
-  }, [cleanupPrint]);
-
-  const getSiteReportHtml = useCallback(() => {
-    if (!selectedSite) return '';
-    const mName = analyticsData?.month_name || 'Selected Month';
-    return generateSiteReportHtml({
-      site: selectedSite,
-      monthName: mName,
-      year: selectedYear
-    });
-  }, [selectedSite, analyticsData, selectedYear]);
-
-  const handlePrintSiteReport = useCallback(() => {
-    if (!selectedSite) return;
-    const mName = analyticsData?.month_name || 'Selected Month';
-    const sName = selectedSite.site_name || 'Site';
-    triggerPrint({
-      printClasses: ['site-report-open', 'printing-site-report', 'print-modal-open'],
-      getDocumentHtml: getSiteReportHtml,
-      documentTitle: `Site Labour Report — ${sName} (${mName} ${selectedYear})`,
-      documentFilename: `Site_Report_${sName.replace(/\s+/g, '_')}_${mName.replace(/\s+/g, '_')}_${selectedYear}.html`
-    });
-  }, [selectedSite, analyticsData, selectedYear, triggerPrint, getSiteReportHtml]);
-
-
-  // Handle format choice from ExportFormatModal
-  const handleSelectExportFormat = useCallback(async (format) => {
-    if (isExporting || !selectedSite) return;
-    setIsExporting(true);
-    setExportingFormat(format);
-    const mName = analyticsData?.month_name || monthNames[selectedMonth - 1];
-
-    try {
-      if (format === 'pdf') {
-        await exportSiteReportPdf({
-          site: selectedSite,
-          monthName: mName,
-          year: selectedYear
-        });
-      } else if (format === 'excel') {
-        await exportSiteReportExcel({
-          site: selectedSite,
-          monthName: mName,
-          year: selectedYear
-        });
-      }
-      setSnackbar({
-        open: true,
-        message: `${format.toUpperCase()} ready for ${selectedSite.site_name}.`,
-        severity: 'success'
-      });
-      setExportModalOpen(false);
-    } catch (err) {
-      console.error('Export error:', err);
-      setSnackbar({
-        open: true,
-        message: 'Could not generate document. Please try again.',
-        severity: 'error'
-      });
-    } finally {
-      setIsExporting(false);
-      setExportingFormat(null);
-    }
-  }, [isExporting, selectedSite, analyticsData, selectedMonth, selectedYear]);
-
-  const handleDirectPrintFromModal = useCallback(() => {
-    setExportModalOpen(false);
-    handlePrintSiteReport();
-  }, [handlePrintSiteReport]);
-
-  const fetchAnalytics = async (year, month) => {
+  const fetchAnalytics = useCallback(async (year, month, activeScope) => {
     try {
       setLoading(true);
-      const res = await api.get(`/sites/analytics?year=${year}&month=${month}`);
+      const res = await api.get('/sites/analytics', {
+        params: {year, month, scope: activeScope},
+      });
       setAnalyticsData(res.data);
     } catch {
-      setSnackbar({ open: true, message: 'Failed to load site analytics.', severity: 'error' });
+      setSnackbar({open: true, message: 'Failed to load site analytics.', severity: 'error'});
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchAnalytics(selectedYear, selectedMonth);
-  }, [selectedYear, selectedMonth]);
+    fetchAnalytics(selectedYear, selectedMonth, scope);
+  }, [selectedYear, selectedMonth, scope, fetchAnalytics]);
 
   const handlePrevMonth = () => {
     if (selectedMonth === 1) {
       setSelectedMonth(12);
-      setSelectedYear((y) => y - 1);
+      setSelectedYear(y => y - 1);
     } else {
-      setSelectedMonth((m) => m - 1);
+      setSelectedMonth(m => m - 1);
     }
   };
 
   const handleNextMonth = () => {
     if (selectedMonth === 12) {
       setSelectedMonth(1);
-      setSelectedYear((y) => y + 1);
+      setSelectedYear(y => y + 1);
     } else {
-      setSelectedMonth((m) => m + 1);
+      setSelectedMonth(m => m + 1);
     }
   };
 
-  const monthNames = [
-    'January', 'February', 'March', 'April', 'May', 'June',
-    'July', 'August', 'September', 'October', 'November', 'December'
-  ];
-
-  const handleOpenDetail = (site) => {
+  const handleOpenDetail = site => {
     setSelectedSite(site);
     setDetailModalOpen(true);
   };
 
+  const periodLabel = scope === 'lifetime'
+    ? 'Lifetime (All History)'
+    : `${MONTH_NAMES[selectedMonth - 1]} ${selectedYear}`;
+
+  const unassignedLabour = Number(analyticsData?.unassigned_labour_expense || 0);
+
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5, maxWidth: 1200, width: '100%', mx: 'auto', pb: { xs: 4, sm: 6 } }}>
+    <Box sx={{display: 'flex', flexDirection: 'column', gap: 2.25, maxWidth: 1200, width: '100%', mx: 'auto', pb: {xs: 4, sm: 6}}}>
       {/* Page Header */}
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, pt: 0.5 }}>
-        <Box sx={{ minWidth: 0, flex: 1 }}>
-          <Typography sx={{ fontWeight: 800, fontSize: { xs: '1.35rem', sm: '1.5rem' }, color: '#09090b', letterSpacing: '-0.02em', lineHeight: 1.2 }}>
+      <Box sx={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, pt: 0.5}}>
+        <Box sx={{minWidth: 0, flex: 1}}>
+          <Typography sx={{fontWeight: 800, fontSize: {xs: '1.35rem', sm: '1.5rem'}, color: '#09090b', letterSpacing: '-0.02em', lineHeight: 1.2}}>
             Site Analytics
           </Typography>
-          <Typography sx={{ color: '#71717a', fontSize: '0.75rem', fontWeight: 500, mt: 0.25 }}>
-            Monthly workforce deployment and expenses by location
+          <Typography sx={{color: '#71717a', fontSize: '0.75rem', fontWeight: 500, mt: 0.25}}>
+            Combined site expenses across labour and materials
           </Typography>
         </Box>
 
         <Button
           variant="outlined"
           onClick={() => navigate('/sites')}
-          startIcon={<SitesIcon sx={{ fontSize: 16 }} />}
+          startIcon={<SitesIcon sx={{fontSize: 16}} />}
           sx={{
             color: '#09090b',
             borderColor: '#e4e4e7',
             fontSize: '0.775rem',
             fontWeight: 600,
-            borderRadius: 2,
+            borderRadius: '10px',
             bgcolor: '#ffffff',
             minHeight: 38,
             px: 2,
             touchAction: 'manipulation',
-            transition: 'all 0.12s ease-out',
-            '&:hover': { bgcolor: '#f4f4f5', borderColor: '#d4d4d8' },
-            '&:active': { transform: 'scale(0.97)' }
+            transition: 'transform 140ms cubic-bezier(0.23, 1, 0.32, 1), background-color 140ms ease-out',
+            '@media (hover: hover) and (pointer: fine)': {
+              '&:hover': {bgcolor: '#f4f4f5', borderColor: '#d4d4d8'},
+            },
+            '&:active': {transform: 'scale(0.97)'},
           }}
         >
           Manage Sites
         </Button>
       </Box>
 
-      {/* Month & Year Capsule */}
-      <Box
-        sx={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          px: { xs: 1.5, sm: 2 },
-          py: 0.85,
-          bgcolor: '#ffffff',
-          borderRadius: 3,
-          border: '1px solid #e4e4e7',
-          boxShadow: '0 1px 2px rgba(0,0,0,0.02)'
-        }}
-      >
-        <IconButton
-          onClick={handlePrevMonth}
-          disabled={loading}
-          size="small"
-          aria-label="Previous Month"
+      {/* Period Scope Toggle + Month/Year Selector */}
+      <Box sx={{display: 'flex', flexDirection: {xs: 'column', sm: 'row'}, gap: 1.25, alignItems: {sm: 'center'}, justifyContent: 'space-between'}}>
+        <Box
           sx={{
-            color: '#71717a',
-            width: 36,
-            height: 36,
-            touchAction: 'manipulation',
-            '&:hover': { color: '#09090b', bgcolor: '#f4f4f5' },
-            '&.Mui-disabled': { color: '#d4d4d8' }
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            p: 0.4,
+            bgcolor: '#f4f4f5',
+            borderRadius: '10px',
+            border: '1px solid #e4e4e7',
+            width: {xs: '100%', sm: 260},
           }}
         >
-          <PrevIcon sx={{ fontSize: 20 }} />
-        </IconButton>
-
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <FormControl size="small" variant="standard">
-            <Select
-              disableUnderline
-              value={selectedMonth}
-              onChange={(e) => setSelectedMonth(e.target.value)}
-              sx={{
-                fontWeight: 700,
-                fontSize: { xs: '0.875rem', sm: '0.95rem' },
-                color: '#09090b',
-                '& .MuiSelect-select': { py: 0.25 }
-              }}
-            >
-              {monthNames.map((name, i) => (
-                <MenuItem key={i + 1} value={i + 1} sx={{ fontSize: '0.8125rem' }}>
-                  {name}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
-
-          <FormControl size="small" variant="standard">
-            <Select
-              disableUnderline
-              value={selectedYear}
-              onChange={(e) => setSelectedYear(e.target.value)}
-              sx={{
-                fontWeight: 700,
-                fontSize: { xs: '0.875rem', sm: '0.95rem' },
-                color: '#09090b',
-                '& .MuiSelect-select': { py: 0.25 }
-              }}
-            >
-              {[2024, 2025, 2026, 2027].map((y) => (
-                <MenuItem key={y} value={y} sx={{ fontSize: '0.8125rem' }}>
-                  {y}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
+          {[
+            ['month', 'Selected Month'],
+            ['lifetime', 'Lifetime'],
+          ].map(([key, label]) => {
+            const active = scope === key;
+            return (
+              <Box
+                key={key}
+                component="button"
+                type="button"
+                onClick={() => setScope(key)}
+                sx={{
+                  border: 0,
+                  borderRadius: '8px',
+                  py: 0.85,
+                  px: 1.5,
+                  fontSize: '0.8125rem',
+                  fontWeight: active ? 700 : 500,
+                  color: active ? '#ffffff' : '#52525b',
+                  bgcolor: active ? '#09090b' : 'transparent',
+                  cursor: 'pointer',
+                  transition: 'background-color 140ms ease-out, color 140ms ease-out',
+                  touchAction: 'manipulation',
+                }}
+              >
+                {label}
+              </Box>
+            );
+          })}
         </Box>
 
-        <IconButton
-          onClick={handleNextMonth}
-          disabled={loading}
-          size="small"
-          aria-label="Next Month"
-          sx={{
-            color: '#71717a',
-            width: 36,
-            height: 36,
-            touchAction: 'manipulation',
-            '&:hover': { color: '#09090b', bgcolor: '#f4f4f5' },
-            '&.Mui-disabled': { color: '#d4d4d8' }
-          }}
-        >
-          <NextIcon sx={{ fontSize: 20 }} />
-        </IconButton>
+        {scope === 'month' ? (
+          <Box
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              px: {xs: 1.5, sm: 2},
+              py: 0.65,
+              bgcolor: '#ffffff',
+              borderRadius: '10px',
+              border: '1px solid #e4e4e7',
+              flex: {sm: 1},
+              maxWidth: {sm: 340},
+            }}
+          >
+            <IconButton
+              onClick={handlePrevMonth}
+              disabled={loading}
+              size="small"
+              aria-label="Previous Month"
+              sx={{color: '#71717a', width: 34, height: 34}}
+            >
+              <PrevIcon sx={{fontSize: 20}} />
+            </IconButton>
+
+            <Box sx={{display: 'flex', alignItems: 'center', gap: 1}}>
+              <FormControl size="small" variant="standard">
+                <Select
+                  disableUnderline
+                  value={selectedMonth}
+                  onChange={e => setSelectedMonth(e.target.value)}
+                  sx={{fontWeight: 700, fontSize: {xs: '0.875rem', sm: '0.925rem'}, color: '#09090b', '& .MuiSelect-select': {py: 0.25}}}
+                >
+                  {MONTH_NAMES.map((name, i) => (
+                    <MenuItem key={i + 1} value={i + 1} sx={{fontSize: '0.8125rem'}}>{name}</MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+
+              <FormControl size="small" variant="standard">
+                <Select
+                  disableUnderline
+                  value={selectedYear}
+                  onChange={e => setSelectedYear(e.target.value)}
+                  sx={{fontWeight: 700, fontSize: {xs: '0.875rem', sm: '0.925rem'}, color: '#09090b', '& .MuiSelect-select': {py: 0.25}}}
+                >
+                  {[2024, 2025, 2026, 2027].map(y => (
+                    <MenuItem key={y} value={y} sx={{fontSize: '0.8125rem'}}>{y}</MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            </Box>
+
+            <IconButton
+              onClick={handleNextMonth}
+              disabled={loading}
+              size="small"
+              aria-label="Next Month"
+              sx={{color: '#71717a', width: 34, height: 34}}
+            >
+              <NextIcon sx={{fontSize: 20}} />
+            </IconButton>
+          </Box>
+        ) : (
+          <Box
+            sx={{
+              px: 2,
+              py: 1,
+              bgcolor: '#ffffff',
+              borderRadius: '10px',
+              border: '1px solid #e4e4e7',
+              fontSize: '0.8125rem',
+              fontWeight: 600,
+              color: '#09090b',
+              textAlign: {xs: 'center', sm: 'right'},
+            }}
+          >
+            All history{analyticsData?.period_end ? ` · Up to ${formatDateIndian(analyticsData.period_end)}` : ''}
+          </Box>
+        )}
       </Box>
 
-      {/* 4 Summary Metrics Panel */}
-      <Box
-        sx={{
-          display: 'grid',
-          gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(4, 1fr)' },
-          gap: { xs: 1.25, sm: 1.5 }
-        }}
-      >
-        <Card
-          elevation={0}
-          sx={{
-            p: { xs: 1.5, sm: 2 },
-            borderRadius: '12px',
-            border: '1px solid #e4e4e7',
-            bgcolor: '#ffffff',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between'
-          }}
-        >
-          <Typography sx={{ color: '#71717a', fontSize: '0.6875rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-            Active Sites
-          </Typography>
-          <Typography sx={{ fontWeight: 800, fontSize: { xs: '1.25rem', sm: '1.4rem' }, color: '#09090b', mt: 0.5, fontVariantNumeric: 'tabular-nums', lineHeight: 1.2 }}>
-            {analyticsData?.total_sites_used || 0}
-          </Typography>
-          <Typography sx={{ color: '#a1a1aa', fontSize: '0.6875rem', mt: 0.25 }}>
-            With labour logged
-          </Typography>
-        </Card>
+      {/* Overall Combined Site Cost + Secondary Workforce/Dues Metrics */}
+      {analyticsData && (
+        <Box sx={{display: 'flex', flexDirection: 'column', gap: 1.5}}>
+          <Card
+            elevation={0}
+            sx={{
+              bgcolor: '#09090b',
+              color: '#ffffff',
+              borderRadius: '16px',
+              p: {xs: 2, sm: 2.5},
+              border: '1px solid #09090b',
+            }}
+          >
+            <Typography sx={{fontSize: '0.75rem', fontWeight: 600, color: '#a1a1aa', textTransform: 'uppercase', letterSpacing: '0.05em'}}>
+              Total site expenses · {periodLabel}
+            </Typography>
+            <Typography sx={{color: '#ffffff', fontWeight: 800, fontSize: {xs: '1.75rem', sm: '2rem'}, letterSpacing: '-0.03em', mt: 0.5, fontVariantNumeric: 'tabular-nums', lineHeight: 1.15}}>
+              {inr(analyticsData.combined_expenses)}
+            </Typography>
+            <Box
+              sx={{
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: 2,
+                mt: 1.75,
+                pt: 1.5,
+                borderTop: '1px solid rgba(255,255,255,0.14)',
+              }}
+            >
+              <Box>
+                <Typography sx={{fontSize: '0.75rem', color: '#a1a1aa'}}>Labour expenses</Typography>
+                <Typography sx={{color: '#ffffff', fontSize: '1rem', fontWeight: 700, mt: 0.25, fontVariantNumeric: 'tabular-nums'}}>
+                  {inr(analyticsData.total_labour_expense)}
+                </Typography>
+              </Box>
+              <Box>
+                <Typography sx={{fontSize: '0.75rem', color: '#a1a1aa'}}>Material expenses</Typography>
+                <Typography sx={{color: '#ffffff', fontSize: '1rem', fontWeight: 700, mt: 0.25, fontVariantNumeric: 'tabular-nums'}}>
+                  {inr(analyticsData.material_expenses)}
+                </Typography>
+              </Box>
+            </Box>
+          </Card>
 
-        <Card
-          elevation={0}
-          sx={{
-            p: { xs: 1.5, sm: 2 },
-            borderRadius: '12px',
-            border: '1px solid #e4e4e7',
-            bgcolor: '#ffffff',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between'
-          }}
-        >
-          <Typography sx={{ color: '#71717a', fontSize: '0.6875rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-            Unique Workers
-          </Typography>
-          <Typography sx={{ fontWeight: 800, fontSize: { xs: '1.25rem', sm: '1.4rem' }, color: '#09090b', mt: 0.5, fontVariantNumeric: 'tabular-nums', lineHeight: 1.2 }}>
-            {analyticsData?.total_unique_workers || 0}
-          </Typography>
-          <Typography sx={{ color: '#a1a1aa', fontSize: '0.6875rem', mt: 0.25 }}>
-            Deployed this month
-          </Typography>
-        </Card>
+          <Box sx={{display: 'grid', gridTemplateColumns: {xs: 'repeat(2, 1fr)', sm: 'repeat(4, 1fr)'}, gap: 1.25}}>
+            {[
+              ['Active Sites', analyticsData.total_sites_used || 0, 'With expenses or work'],
+              ['Unique Workers', analyticsData.total_unique_workers || 0, scope === 'lifetime' ? 'All history' : 'In selected month'],
+              ['Total Units', parseFloat(analyticsData.total_work_units || 0).toFixed(1), 'Total man-days'],
+              ['Vendor Dues', inr(analyticsData.current_vendor_dues), 'All-history unpaid dues'],
+            ].map(([label, val, sub], idx) => (
+              <Card
+                key={label}
+                elevation={0}
+                sx={{
+                  p: {xs: 1.5, sm: 1.75},
+                  borderRadius: '12px',
+                  border: '1px solid #e4e4e7',
+                  bgcolor: '#ffffff',
+                }}
+              >
+                <Typography sx={{color: '#71717a', fontSize: '0.6875rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.03em'}}>
+                  {label}
+                </Typography>
+                <Typography
+                  sx={{
+                    fontWeight: 800,
+                    fontSize: {xs: '1.15rem', sm: '1.3rem'},
+                    color: idx === 3 && Number(analyticsData.current_vendor_dues || 0) > 0 ? materialColors.pending : '#09090b',
+                    mt: 0.4,
+                    fontVariantNumeric: 'tabular-nums',
+                    lineHeight: 1.2,
+                  }}
+                >
+                  {val}
+                </Typography>
+                <Typography sx={{color: '#a1a1aa', fontSize: '0.6875rem', mt: 0.25}}>{sub}</Typography>
+              </Card>
+            ))}
+          </Box>
 
-        <Card
-          elevation={0}
-          sx={{
-            p: { xs: 1.5, sm: 2 },
-            borderRadius: '12px',
-            border: '1px solid #e4e4e7',
-            bgcolor: '#ffffff',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between'
-          }}
-        >
-          <Typography sx={{ color: '#71717a', fontSize: '0.6875rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-            Total Units
-          </Typography>
-          <Typography sx={{ fontWeight: 800, fontSize: { xs: '1.25rem', sm: '1.4rem' }, color: '#09090b', mt: 0.5, fontVariantNumeric: 'tabular-nums', lineHeight: 1.2 }}>
-            {parseFloat(analyticsData?.total_work_units || 0).toFixed(1)}
-          </Typography>
-          <Typography sx={{ color: '#a1a1aa', fontSize: '0.6875rem', mt: 0.25 }}>
-            Total man-days
-          </Typography>
-        </Card>
+          {unassignedLabour > 0 && (
+            <Typography sx={{fontSize: '0.75rem', color: '#71717a', px: 0.5, fontVariantNumeric: 'tabular-nums'}}>
+              Note: {inr(unassignedLabour)} in labour attendance is not assigned to a site and is excluded from site cards above.
+            </Typography>
+          )}
+        </Box>
+      )}
 
-        {/* Total Expense with warm orange accent card */}
-        <Card
-          elevation={0}
-          sx={{
-            p: { xs: 1.5, sm: 2 },
-            borderRadius: '12px',
-            border: '1px solid #fed7aa',
-            bgcolor: '#fff7ed',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between'
-          }}
-        >
-          <Typography sx={{ color: '#c2410c', fontSize: '0.6875rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-            Total Expense
-          </Typography>
-          <Typography sx={{ fontWeight: 800, fontSize: { xs: '1.25rem', sm: '1.4rem' }, color: '#ea580c', mt: 0.5, fontVariantNumeric: 'tabular-nums', lineHeight: 1.2 }}>
-            {formatCurrency(analyticsData?.total_labour_expense)}
-          </Typography>
-          <Typography sx={{ color: '#9a3412', fontSize: '0.6875rem', mt: 0.25, fontWeight: 600 }}>
-            Monthly wage cost
-          </Typography>
-        </Card>
-      </Box>
-
-      {analyticsData && <Card sx={{p:2}}>
-        <Typography fontWeight={700}>Materials & combined site expenses</Typography>
-        <Typography variant="body2">Selected month materials: {inr(analyticsData.material_expenses)}</Typography>
-        <Typography variant="body2">Labour + materials: {inr(analyticsData.combined_expenses)}</Typography>
-        <Typography variant="body2">Material payments in month: {inr(analyticsData.material_payments)}</Typography>
-        <Typography variant="body2">Current vendor dues · all history: {inr(analyticsData.current_vendor_dues)}</Typography>
-      </Card>}
       {/* Sites Breakdown Cards Stream */}
       {loading ? (
-        <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
-          <CircularProgress size={30} sx={{ color: '#ea580c' }} />
+        <Box sx={{display: 'flex', justifyContent: 'center', py: 6}}>
+          <CircularProgress size={30} sx={{color: '#09090b'}} />
         </Box>
       ) : !analyticsData || analyticsData.sites.length === 0 ? (
         <Alert
           severity="info"
-          sx={{
-            borderRadius: 2.5,
-            bgcolor: '#ffffff',
-            color: '#09090b',
-            border: '1px solid #e4e4e7',
-            fontSize: '0.8125rem'
-          }}
+          sx={{borderRadius: '12px', bgcolor: '#ffffff', color: '#09090b', border: '1px solid #e4e4e7', fontSize: '0.8125rem'}}
         >
           No work sites configured.
         </Alert>
       ) : (
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2, 1fr)' }, gap: 1.5 }}>
-          {analyticsData.sites.map((site) => (
-            <Card
-              key={site.site_id}
-              elevation={0}
-              sx={{
-                borderRadius: '12px',
-                border: '1px solid #e4e4e7',
-                bgcolor: '#ffffff',
-                p: { xs: 1.75, sm: 2 },
-                opacity: site.is_active ? 1 : 0.68,
-                transition: 'border-color 0.14s ease-out, box-shadow 0.14s ease-out',
-                '&:hover': {
-                  borderColor: '#d4d4d8',
-                  boxShadow: '0 2px 8px rgba(0,0,0,0.04)'
-                }
-              }}
-            >
-              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1.5, mb: 1.5 }}>
-                <Box sx={{ minWidth: 0, flex: 1 }}>
-                  <Typography
-                    title={site.site_name}
+        <Box sx={{display: 'grid', gridTemplateColumns: {xs: '1fr', md: 'repeat(2, 1fr)'}, gap: 1.5}}>
+          {analyticsData.sites.map(site => {
+            const labour = Number(site.total_labour_expense || 0);
+            const material = Number(site.material_expenses || 0);
+            const combined = Number(site.combined_expenses || 0);
+            const showBar = combined > 0 && labour >= 0 && material >= 0;
+            const labourPct = showBar ? Math.round((labour / combined) * 100) : 0;
+            const dues = Number(site.current_vendor_dues || 0);
+
+            return (
+              <Card
+                key={site.site_id}
+                elevation={0}
+                sx={{
+                  borderRadius: '14px',
+                  border: '1px solid #e4e4e7',
+                  bgcolor: '#ffffff',
+                  p: {xs: 1.75, sm: 2},
+                  opacity: site.is_active ? 1 : 0.72,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 1.5,
+                  transition: 'border-color 140ms ease-out',
+                  '@media (hover: hover) and (pointer: fine)': {
+                    '&:hover': {borderColor: '#d4d4d8'},
+                  },
+                }}
+              >
+                {/* Header + Single Primary Action */}
+                <Box sx={{display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1.5}}>
+                  <Box sx={{minWidth: 0, flex: 1}}>
+                    <Typography
+                      title={site.site_name}
+                      sx={{fontWeight: 700, fontSize: '0.95rem', color: '#09090b', lineHeight: 1.25, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'}}
+                    >
+                      {site.site_name}{!site.is_active ? ' · Inactive' : ''}
+                    </Typography>
+                    {site.address && (
+                      <Typography
+                        title={site.address}
+                        sx={{color: '#71717a', fontSize: '0.75rem', mt: 0.25, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'}}
+                      >
+                        {site.address}
+                      </Typography>
+                    )}
+                  </Box>
+
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    onClick={() => handleOpenDetail(site)}
                     sx={{
-                      fontWeight: 700,
-                      fontSize: '0.9375rem',
+                      fontSize: '0.75rem',
+                      px: 1.5,
+                      minHeight: 36,
+                      borderRadius: '10px',
+                      borderColor: '#e4e4e7',
                       color: '#09090b',
-                      lineHeight: 1.25,
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap'
+                      fontWeight: 600,
+                      flexShrink: 0,
+                      transition: 'transform 140ms cubic-bezier(0.23, 1, 0.32, 1), background-color 140ms ease-out',
+                      '@media (hover: hover) and (pointer: fine)': {
+                        '&:hover': {bgcolor: '#f4f4f5', borderColor: '#d4d4d8'},
+                      },
+                      '&:active': {transform: 'scale(0.97)'},
                     }}
                   >
-                    {site.site_name}
+                    View Report
+                  </Button>
+                </Box>
+
+                {/* Prominent Monochrome Total Site Cost + Aligned Labour/Material 2-col */}
+                <Box sx={{bgcolor: '#fafafa', border: '1px solid #f4f4f5', borderRadius: '12px', p: 1.5}}>
+                  <Typography sx={{fontSize: '0.6875rem', fontWeight: 600, color: '#71717a', textTransform: 'uppercase', letterSpacing: '0.04em'}}>
+                    Total site cost
                   </Typography>
-                  {site.address && (
-                    <Typography
-                      title={site.address}
-                      sx={{
-                        color: '#71717a',
-                        fontSize: '0.75rem',
-                        mt: 0.25,
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap'
-                      }}
-                    >
-                      {site.address}
-                    </Typography>
+                  <Typography sx={{fontWeight: 800, fontSize: '1.35rem', color: '#09090b', mt: 0.25, fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.02em'}}>
+                    {inr(combined)}
+                  </Typography>
+
+                  {showBar && (
+                    <Box sx={{display: 'flex', height: 4, borderRadius: 4, overflow: 'hidden', bgcolor: '#e4e4e7', mt: 1}}>
+                      <Box sx={{width: `${labourPct}%`, bgcolor: '#09090b'}} />
+                      <Box sx={{width: `${100 - labourPct}%`, bgcolor: '#a1a1aa'}} />
+                    </Box>
                   )}
+
+                  <Box sx={{display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5, mt: 1.25, pt: 1, borderTop: '1px solid #e4e4e7'}}>
+                    <Box>
+                      <Typography sx={{fontSize: '0.6875rem', color: '#71717a', fontWeight: 500}}>Labour cost</Typography>
+                      <Typography sx={{fontSize: '0.875rem', fontWeight: 700, color: '#09090b', fontVariantNumeric: 'tabular-nums'}}>
+                        {inr(labour)}
+                      </Typography>
+                    </Box>
+                    <Box>
+                      <Typography sx={{fontSize: '0.6875rem', color: '#71717a', fontWeight: 500}}>Material cost</Typography>
+                      <Typography sx={{fontSize: '0.875rem', fontWeight: 700, color: '#09090b', fontVariantNumeric: 'tabular-nums'}}>
+                        {inr(material)}
+                      </Typography>
+                    </Box>
+                  </Box>
                 </Box>
 
-                <Button
-                  size="small"
-                  variant="outlined"
-                  onClick={() => handleOpenDetail(site)}
-                  sx={{
-                    fontSize: '0.75rem',
-                    px: 1.5,
-                    py: 0.5,
-                    minHeight: 34,
-                    borderRadius: 2,
-                    borderColor: '#e4e4e7',
-                    color: '#09090b',
-                    fontWeight: 600,
-                    touchAction: 'manipulation',
-                    transition: 'all 0.12s ease-out',
-                    flexShrink: 0,
-                    '&:hover': { bgcolor: '#f4f4f5', borderColor: '#d4d4d8' },
-                    '&:active': { transform: 'scale(0.97)' }
-                  }}
-                >
-                  View Report
-                </Button>
-              </Box>
-
-              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1, pt: 1.25, borderTop: '1px solid #f4f4f5' }}>
-                <Box>
-                  <Typography sx={{ color: '#71717a', fontSize: '0.6875rem', fontWeight: 600 }}>
-                    Workers
-                  </Typography>
-                  <Typography sx={{ fontWeight: 800, fontSize: '1.05rem', color: '#09090b', mt: 0.25, fontVariantNumeric: 'tabular-nums' }}>
-                    {site.unique_worker_count}
-                  </Typography>
+                {/* Compact Workforce & All-History Vendor Dues Footer */}
+                <Box sx={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1, fontSize: '0.75rem', color: '#71717a', fontVariantNumeric: 'tabular-nums'}}>
+                  <span>
+                    Workers: <strong style={{color: '#09090b'}}>{site.unique_worker_count}</strong> · Work units:{' '}
+                    <strong style={{color: '#09090b'}}>{parseFloat(site.total_work_units).toFixed(1)}</strong>
+                  </span>
+                  <span>
+                    Outstanding dues (all history):{' '}
+                    <strong style={{color: dues > 0 ? materialColors.pending : '#09090b'}}>{inr(dues)}</strong>
+                  </span>
                 </Box>
-
-                <Box>
-                  <Typography sx={{ color: '#71717a', fontSize: '0.6875rem', fontWeight: 600 }}>
-                    Units
-                  </Typography>
-                  <Typography sx={{ fontWeight: 800, fontSize: '1.05rem', color: '#09090b', mt: 0.25, fontVariantNumeric: 'tabular-nums' }}>
-                    {parseFloat(site.total_work_units).toFixed(1)}
-                  </Typography>
-                </Box>
-
-                <Box sx={{ textAlign: 'right' }}>
-                  <Typography sx={{ color: '#71717a', fontSize: '0.6875rem', fontWeight: 600 }}>
-                    Labour Cost
-                  </Typography>
-                  <Typography sx={{ fontWeight: 800, fontSize: '1.05rem', color: '#ea580c', mt: 0.25, fontVariantNumeric: 'tabular-nums' }}>
-                    {formatCurrency(site.total_labour_expense)}
-                  </Typography>
-                </Box>
-              </Box>
-              <Box sx={{borderTop:'1px solid #e4e4e7',pt:1.5,mt:1.5}}>
-                <Typography variant="body2" sx={{fontVariantNumeric:'tabular-nums'}}>Materials {inr(site.material_expenses)} · Combined {inr(site.combined_expenses)}</Typography>
-                <Typography variant="body2" sx={{fontVariantNumeric:'tabular-nums'}}>Material payments {inr(site.material_payments)}</Typography>
-                <Typography variant="body2" sx={{fontVariantNumeric:'tabular-nums'}}>Current vendor dues · all history {inr(site.current_vendor_dues)}</Typography>
-                <Box sx={{display:'flex',gap:1,flexWrap:'wrap',mt:1.25}}>
-                  <Button size="small" variant="outlined" onClick={e=>{e.stopPropagation();navigate(`/materials?site_id=${site.site_id}&period=${selectedYear}-${String(selectedMonth).padStart(2,'0')}`);}}>View material purchases</Button>
-                  <Button size="small" variant="outlined" onClick={e=>{e.stopPropagation();navigate(`/materials/report?site_id=${site.site_id}&period=${selectedYear}-${String(selectedMonth).padStart(2,'0')}`);}}>Export combined expense report</Button>
-                </Box>
-              </Box>
-            </Card>
-          ))}
+              </Card>
+            );
+          })}
         </Box>
       )}
 
-      {/* Detailed Site Labour Report Modal */}
-      <Dialog
+      {/* Combined Site Expense Report Dialog */}
+      <SiteExpenseReportDialog
         open={detailModalOpen}
-        onClose={handleCloseDetailModal}
-        maxWidth="sm"
-        fullWidth
-        className="site-report-dialog printable-dialog"
-        slotProps={{
-          paper: {
-            className: 'site-report-paper printable-paper',
-            sx: {
-              borderRadius: 3,
-              p: 1,
-              border: '1px solid #e4e4e7',
-              boxShadow: '0 16px 32px rgba(0,0,0,0.08)'
-            }
-          }
+        onClose={() => setDetailModalOpen(false)}
+        site={selectedSite}
+        periodStart={analyticsData?.period_start}
+        periodEnd={analyticsData?.period_end}
+        periodLabel={periodLabel}
+        monthName={scope === 'lifetime' ? 'Lifetime' : MONTH_NAMES[selectedMonth - 1]}
+        year={selectedYear}
+        onOpenVendorLedger={vendorId => {
+          setDetailModalOpen(false);
+          navigate(
+            `/materials/report?vendor_id=${vendorId}&start=${analyticsData?.period_start || ''}&end=${analyticsData?.period_end || ''}`,
+          );
         }}
-      >
-        <DialogTitle
-          className="printable-title"
-          sx={{
-            fontWeight: 700,
-            fontSize: '1.05rem',
-            color: '#09090b',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center'
-          }}
-        >
-          <span>{selectedSite?.site_name} — Site Report</span>
-          <Typography sx={{ fontSize: '0.75rem', fontWeight: 600, color: '#71717a' }}>
-            Attendly
-          </Typography>
-        </DialogTitle>
-        <DialogContent className="site-report-content printable-content">
-          {selectedSite && (
-            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
-              <Card sx={{p:2}}><Typography fontWeight={700}>Material expenses {inr(selectedSite.material_expenses)}</Typography>
-                <Typography>Combined labour + materials {inr(selectedSite.combined_expenses)}</Typography>
-                <Typography>Material payments in period {inr(selectedSite.material_payments)}</Typography>
-                <Typography>Current outstanding · all history {inr(selectedSite.current_vendor_dues)}</Typography>
-                <Typography fontWeight={700} sx={{mt:1}}>Categories · item costs before charges / discount</Typography>
-                {selectedSite.material_categories?.map(c=><Typography key={c.id} variant="body2">{c.name}: {inr(c.amount)}</Typography>)}
-                <Typography fontWeight={700} sx={{mt:1}}>Vendors · incurred expenses</Typography>
-                {selectedSite.material_vendors?.map(v=><Typography key={v.id} variant="body2">{v.name}: {inr(v.amount)}</Typography>)}
-                <Typography fontWeight={700} sx={{mt:1}}>Outstanding vendors · all history</Typography>
-                <Box sx={{display:'flex',gap:1,flexWrap:'wrap',mt:0.75}}>
-                  {selectedSite.outstanding_vendors?.map(v=><Button key={v.id} size="small" variant="outlined" onClick={()=>navigate(`/materials/vendors/${v.id}?site_id=${selectedSite.site_id}`)}>{v.name}: {inr(v.amount)}</Button>)}
-                </Box>
-              </Card>
-              <Box className="site-report-section printable-section" sx={{ p: 1.5, bgcolor: '#fff7ed', borderRadius: 2, border: '1px solid #fed7aa' }}>
-                <Typography sx={{ color: '#c2410c', fontSize: '0.75rem', fontWeight: 700 }}>
-                  Billing Month: {analyticsData?.month_name}
-                </Typography>
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', mt: 1, flexWrap: 'wrap', gap: 1 }}>
-                  <Typography sx={{ fontSize: '0.8125rem', fontVariantNumeric: 'tabular-nums' }}>
-                    <span style={{ color: '#71717a' }}>Workers:</span> <strong style={{ color: '#09090b' }}>{selectedSite.unique_worker_count}</strong>
-                  </Typography>
-                  <Typography sx={{ fontSize: '0.8125rem', fontVariantNumeric: 'tabular-nums' }}>
-                    <span style={{ color: '#71717a' }}>Work Units:</span> <strong style={{ color: '#09090b' }}>{parseFloat(selectedSite.total_work_units).toFixed(1)}</strong>
-                  </Typography>
-                  <Typography sx={{ fontSize: '0.8125rem', fontWeight: 800, color: '#ea580c', fontVariantNumeric: 'tabular-nums' }}>
-                    <span style={{ color: '#71717a', fontWeight: 500 }}>Total Cost:</span> {formatCurrency(selectedSite.total_labour_expense)}
-                  </Typography>
-                </Box>
-              </Box>
-
-              <Typography sx={{ fontWeight: 700, fontSize: '0.875rem', color: '#09090b' }}>
-                Worker Deployment ({selectedSite.workers.length})
-              </Typography>
-
-              {selectedSite.workers.length === 0 ? (
-                <Typography sx={{ color: '#71717a', textAlign: 'center', py: 3, fontSize: '0.8125rem' }}>
-                  No workers logged attendance at this site in {analyticsData?.month_name}.
-                </Typography>
-              ) : (
-                <TableContainer className="site-report-section printable-section" sx={{ border: '1px solid #e4e4e7', borderRadius: 2 }}>
-                  <Table size="small">
-                    <TableHead sx={{ bgcolor: '#fafafa' }}>
-                      <TableRow>
-                        <TableCell sx={{ fontWeight: 700, fontSize: '0.75rem', color: '#71717a', borderBottom: '1px solid #e4e4e7' }}>Worker</TableCell>
-                        <TableCell align="center" sx={{ fontWeight: 700, fontSize: '0.75rem', color: '#71717a', borderBottom: '1px solid #e4e4e7' }}>Units</TableCell>
-                        <TableCell align="right" sx={{ fontWeight: 700, fontSize: '0.75rem', color: '#71717a', borderBottom: '1px solid #e4e4e7' }}>Rate</TableCell>
-                        <TableCell align="right" sx={{ fontWeight: 700, fontSize: '0.75rem', color: '#71717a', borderBottom: '1px solid #e4e4e7' }}>Total</TableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {selectedSite.workers.map((w) => (
-                        <TableRow
-                          key={w.worker_id}
-                          className="printable-row"
-                          hover
-                          sx={{
-                            '&:hover': { bgcolor: '#fafafa' },
-                            '& td': { borderBottom: '1px solid #f4f4f5' }
-                          }}
-                        >
-                          <TableCell className="printable-wrap" sx={{ fontWeight: 600, fontSize: '0.8125rem' }}>
-                            {w.worker_name}
-                          </TableCell>
-                          <TableCell align="center" sx={{ fontWeight: 700, fontSize: '0.8125rem', fontVariantNumeric: 'tabular-nums' }}>
-                            {parseFloat(w.work_units).toFixed(1)}
-                          </TableCell>
-                          <TableCell align="right" sx={{ fontSize: '0.8125rem', color: '#71717a', fontVariantNumeric: 'tabular-nums' }}>
-                            ₹{parseFloat(w.daily_wage).toFixed(0)}
-                          </TableCell>
-                          <TableCell align="right" sx={{ fontWeight: 700, fontSize: '0.8125rem', color: '#09090b', fontVariantNumeric: 'tabular-nums' }}>
-                            {formatCurrency(w.labour_expense)}
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
-              )}
-            </Box>
-          )}
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2.5, gap: 1, flexWrap: 'wrap' }}>
-          <Button
-            onClick={handleCloseDetailModal}
-            variant="outlined"
-            size="small"
-            sx={{
-              borderRadius: 2,
-              borderColor: '#e4e4e7',
-              color: '#09090b',
-              fontWeight: 600,
-              minHeight: 40,
-              px: 2
-            }}
-          >
-            Close
-          </Button>
-          <Button
-            variant="contained"
-            size="small"
-            startIcon={isExporting ? <CircularProgress size={16} color="inherit" /> : <ExportIcon sx={{ fontSize: 16 }} />}
-            onClick={() => setExportModalOpen(true)}
-            disabled={isExporting}
-            sx={{
-              borderRadius: 2,
-              bgcolor: '#09090b',
-              color: '#ffffff',
-              fontWeight: 700,
-              minHeight: 40,
-              px: 2.5,
-              touchAction: 'manipulation',
-              '&:hover': { bgcolor: '#27272a' },
-              '&:active': { transform: 'scale(0.97)' }
-            }}
-          >
-            Export / Print
-          </Button>
-        </DialogActions>
-      </Dialog>
-
-      {/* Export Format Selection Modal */}
-      <ExportFormatModal
-        open={exportModalOpen}
-        onClose={() => setExportModalOpen(false)}
-        onSelectFormat={handleSelectExportFormat}
-        onDirectPrint={handleDirectPrintFromModal}
-        title="Export Site Labour Report"
-        subtitle={selectedSite ? `${selectedSite.site_name} • ${analyticsData?.month_name || 'Billing Month'} ${selectedYear}` : ''}
-        isGenerating={isExporting}
-        generatingFormat={exportingFormat}
+        onNotify={notice => setSnackbar({open: true, ...notice})}
       />
 
-      {/* Toast Feedback */}
       <Snackbar
         open={snackbar.open}
-        autoHideDuration={snackbar.actionLabel ? 7000 : 3000}
-        onClose={() => setSnackbar((prev) => ({ ...prev, open: false }))}
-        anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+        autoHideDuration={3500}
+        onClose={() => setSnackbar(prev => ({...prev, open: false}))}
+        anchorOrigin={{vertical: 'top', horizontal: 'center'}}
       >
-        <Alert
-          severity={snackbar.severity || 'info'}
-          action={
-            snackbar.actionLabel ? (
-              <Button
-                color="inherit"
-                size="small"
-                onClick={() => {
-                  if (snackbar.onAction) snackbar.onAction();
-                  setSnackbar((prev) => ({ ...prev, open: false }));
-                }}
-                sx={{ fontWeight: 700, textTransform: 'none', ml: 1 }}
-              >
-                {snackbar.actionLabel}
-              </Button>
-            ) : null
-          }
-          sx={{
-            width: '100%',
-            borderRadius: 2,
-            fontWeight: 600,
-            boxShadow: '0 4px 12px rgba(0,0,0,0.1)'
-          }}
-        >
+        <Alert severity={snackbar.severity || 'info'} sx={{width: '100%', borderRadius: 2, fontWeight: 600}}>
           {snackbar.message}
         </Alert>
       </Snackbar>

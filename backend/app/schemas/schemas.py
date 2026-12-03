@@ -347,6 +347,10 @@ class MonthlySiteAnalyticsResponse(BaseModel):
     material_payments: Decimal = Decimal('0')
     current_vendor_dues: Decimal = Decimal('0')
     combined_expenses: Decimal = Decimal('0')
+    unassigned_labour_expense: Decimal = Decimal('0')
+    scope: str = 'month'
+    period_start: Optional[date] = None
+    period_end: Optional[date] = None
     year: int
     month: int
     month_name: str
