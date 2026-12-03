@@ -114,6 +114,54 @@ class ReportingTests(AccountingFixture, unittest.TestCase):
             r=client.get('/api/materials/reports',headers=self.headers,params={'start':'2026-10-01','end':'2026-12-31'})
             self.assertEqual(r.status_code,413,r.text)
 
+    def test_analytics_month_and_lifetime_scopes_and_report_breakdowns(self):
+        # Prior month purchase (Sept) + current month purchase (Oct) with incompatible units + opening balance
+        self.purchase(date='2026-09-15', items=[dict(category_id=self.category, quantity='5', unit='Bags', rate='100')])
+        with SessionLocal() as db:
+            steel = MaterialCategory(account_id=self.account, name='Steel', is_active=True)
+            db.add(steel); db.flush()
+            steel_id = steel.id
+            w = Worker(account_id=self.account, name='Scope Worker', daily_wage=Decimal('500'), is_active=True)
+            db.add(w); db.flush()
+            db.add(WorkerWageHistory(account_id=self.account, worker_id=w.id, daily_wage=Decimal('500'), effective_from=date(2026, 1, 1)))
+            db.add(Attendance(account_id=self.account, worker_id=w.id, site_id=self.site, date=date(2026, 9, 20), work_units=Decimal('2.0')))
+            db.add(Attendance(account_id=self.account, worker_id=w.id, site_id=self.site, date=date(2026, 10, 10), work_units=Decimal('1.0')))
+            db.add(Attendance(account_id=self.account, worker_id=w.id, site_id=None, date=date(2026, 10, 11), work_units=Decimal('1.0')))
+            db.commit()
+        self.purchase(date='2026-10-05', items=[
+            dict(category_id=self.category, quantity='10', unit='Bags', rate='200'),
+            dict(category_id=self.category, quantity='2', unit='Brass', rate='1000'),
+            dict(category_id=steel_id, quantity='50', unit='Kg', rate='60'),
+        ], transport='150', other='50', discount='100')
+        self.post('/openings', dict(vendor_id=self.vendor, site_id=self.site, date='2026-09-01', total='400', confirmed=True))
+        self.payment('1000', date='2026-10-12')
+
+        # Month scope (Oct 2026): labour=500 (site), unassigned=500, material=2000+2000+3000+150+50-100=7100, combined=7600
+        oct_analytics = client.get('/api/sites/analytics', headers=self.headers, params={'year': 2026, 'month': 10, 'scope': 'month'}).json()
+        self.assertEqual(Decimal(str(oct_analytics['total_labour_expense'])), Decimal('500'))
+        self.assertEqual(Decimal(str(oct_analytics['unassigned_labour_expense'])), Decimal('500'))
+        self.assertEqual(Decimal(str(oct_analytics['material_expenses'])), Decimal('7100'))
+        self.assertEqual(Decimal(str(oct_analytics['combined_expenses'])), Decimal('7600'))
+
+        # Lifetime scope: labour=1500 (site: 1000 Sept + 500 Oct), unassigned=500, material=500+7100=7600, combined=9100
+        life_analytics = client.get('/api/sites/analytics', headers=self.headers, params={'year': 2026, 'month': 10, 'scope': 'lifetime'}).json()
+        self.assertEqual(life_analytics['scope'], 'lifetime')
+        self.assertEqual(Decimal(str(life_analytics['total_labour_expense'])), Decimal('1500'))
+        self.assertEqual(Decimal(str(life_analytics['material_expenses'])), Decimal('7600'))
+        self.assertEqual(Decimal(str(life_analytics['combined_expenses'])), Decimal('9100'))
+        # Opening balance (400) must NOT inflate material expenses, only vendor dues: 400 + 500 + 7100 - 1000 = 7000
+        self.assertEqual(Decimal(str(life_analytics['current_vendor_dues'])), Decimal('7000'))
+
+        # Report breakdowns keep Bags and Brass separate for the same category and include site names on allocations
+        rep = client.get('/api/materials/reports', headers=self.headers, params={'start': '2026-10-01', 'end': '2026-10-31', 'site_id': self.site}).json()
+        self.assertEqual(len(rep['material_summary']), 3)
+        self.assertEqual(Decimal(str(rep['charges_summary']['transport'])), Decimal('150'))
+        self.assertEqual(Decimal(str(rep['charges_summary']['other'])), Decimal('50'))
+        self.assertEqual(Decimal(str(rep['charges_summary']['discount'])), Decimal('100'))
+        self.assertEqual(len(rep['vendor_summary']), 1)
+        self.assertEqual(Decimal(str(rep['vendor_summary'][0]['current_vendor_dues'])), Decimal('7000'))
+        self.assertTrue(all(a.get('site') for a in rep['allocations']))
+
 
 if __name__=='__main__':
     unittest.main()
