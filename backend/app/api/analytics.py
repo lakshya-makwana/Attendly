@@ -42,6 +42,8 @@ def build_site_analytics(db: Session, account_id: int, target_year: int, target_
     """
     _, last_day = calendar.monthrange(target_year, target_month)
     end_d = date(target_year, target_month, last_day)
+    from ..services.materials import site_totals
+    materials = site_totals(db, account_id, date(target_year, target_month, 1), end_d)
 
     # All sites belonging to account (active and inactive, to preserve historical view)
     sites = db.query(Site).filter(Site.account_id == account_id).order_by(Site.name.asc()).all()
@@ -140,6 +142,8 @@ def build_site_analytics(db: Session, account_id: int, target_year: int, target_
         overall_total_expense += site_expense
 
         site_items.append(SiteAnalyticsItem(
+            **materials.get(s.id, {}),
+            combined_expenses=site_expense + materials.get(s.id, {}).get('material_expenses', Decimal('0')),
             site_id=s.id,
             site_name=s.name,
             address=s.address,
@@ -157,6 +161,10 @@ def build_site_analytics(db: Session, account_id: int, target_year: int, target_
     month_name = target_date.strftime("%B %Y")
 
     return MonthlySiteAnalyticsResponse(
+        material_expenses=sum((s.material_expenses for s in site_items), Decimal('0')),
+        material_payments=sum((s.material_payments for s in site_items), Decimal('0')),
+        current_vendor_dues=sum((s.current_vendor_dues for s in site_items), Decimal('0')),
+        combined_expenses=sum((s.combined_expenses for s in site_items), Decimal('0')),
         year=target_year,
         month=target_month,
         month_name=month_name,

@@ -3,8 +3,8 @@ import calendar
 from datetime import date, timedelta
 from typing import Annotated
 from fastapi import APIRouter, Depends, Header, Query
-from sqlalchemy import select, func, case, or_
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import select, func, case, or_, union_all, literal
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 from ..core.database import get_db
 from ..core.security import get_current_admin
@@ -14,7 +14,7 @@ from ..models.site import Site
 from ..models.materials import (MaterialCategory as Category, Vendor, MaterialPurchase as Purchase,
     MaterialPurchaseItem as Item, VendorOpeningBalance as Opening, VendorPayment as Payment,
     VendorPaymentAllocation as Allocation)
-from ..schemas.materials import (CategoryInput, VendorInput, PurchaseInput, PaymentInput,
+from ..schemas.materials import (CategoryInput, VendorInput, VendorCreateInput, PurchaseInput, PaymentInput,
     OpeningInput, CorrectionInput, PurchaseCorrection, OpeningCorrection)
 from ..services import materials as ledger
 from ..services.demo_guard import demo_write_guard, enforce_demo_quota
@@ -42,6 +42,9 @@ def transaction(db, action):
     except IntegrityError:
         db.rollback()
         ledger.fail('This entry conflicts with existing records', 409)
+    except OperationalError:
+        db.rollback()
+        ledger.fail('The ledger is busy or temporarily unavailable. Please retry with the same information.', 503)
 
 
 def lock_account(db, admin):
@@ -60,6 +63,7 @@ def categories(db: DB, admin: Read):
 def add_category(data: CategoryInput, db: DB, admin: Write):
     def action():
         lock_account(db, admin)
+        ledger.seed_categories(db,admin['account_id'])
         enforce_demo_quota(db, admin, Category, 30, 'material categories')
         row = Category(account_id=admin['account_id'], **data.model_dump())
         db.add(row)
@@ -96,13 +100,24 @@ def vendors(db: DB, admin: Read, search: str = Query('', max_length=150), active
 
 
 @router.post('/vendors', status_code=201)
-def add_vendor(data: VendorInput, db: DB, admin: Write):
+def add_vendor(data: VendorCreateInput, db: DB, admin: Write,
+               key: Annotated[str | None,Header(alias='Idempotency-Key',min_length=16,max_length=64,pattern=r'^[A-Za-z0-9_-]+$')]=None):
     def action():
-        lock_account(db, admin)
-        enforce_demo_quota(db, admin, Vendor, 50, 'vendors')
-        row = Vendor(account_id=admin['account_id'], **data.model_dump())
-        db.add(row)
-        db.flush()
+        def create():
+            lock_account(db, admin)
+            enforce_demo_quota(db, admin, Vendor, 50, 'vendors')
+            row = Vendor(account_id=admin['account_id'], **data.model_dump(exclude={'opening_balances'}))
+            db.add(row)
+            db.flush()
+            for opening in data.opening_balances:
+                ledger.create_opening(db,admin,OpeningInput(vendor_id=row.id,**opening.model_dump()))
+            return row
+        if data.opening_balances:
+            if not key:
+                ledger.fail('An Idempotency-Key is required when recording existing dues',422)
+            row=ledger.financial_write(db,admin,key,'vendor-opening',data,Vendor,create)
+        else:
+            row=create()
         return ledger.serialize(row)
     return transaction(db, action)
 
@@ -252,25 +267,42 @@ def vendor_detail(resource_id: int, db: DB, admin: Read):
     account_id = admin['account_id']
     row = ledger.owned(db, Vendor, account_id, resource_id)
     q = ledger.obligations(db, account_id, vendor_id=resource_id)
-    sections = db.execute(select(q.c.site_id, Site.name.label('site'), func.sum(q.c.total).label('total'),
+    aggregates = select(q.c.site_id, func.sum(q.c.total).label('total'),
         func.sum(q.c.paid).label('paid'), func.sum(q.c.pending).label('pending'),
         func.sum(case((q.c.kind == 'opening', q.c.total), else_=0)).label('opening'),
         func.sum(case((q.c.kind == 'purchase', q.c.total), else_=0)).label('purchases'))
-        .join(Site, Site.id == q.c.site_id).group_by(q.c.site_id, Site.name).order_by(Site.name)).mappings().all()
-    return dict(**ledger.serialize(row), sites=[dict(s) for s in sections],
-                summary=ledger.vendor_summary(db, account_id, resource_id).get(resource_id, {}))
+    aggregates = aggregates.group_by(q.c.site_id).subquery()
+    history_sites = union_all(select(Purchase.site_id).where(Purchase.account_id==account_id,Purchase.vendor_id==resource_id),
+        select(Opening.site_id).where(Opening.account_id==account_id,Opening.vendor_id==resource_id)).subquery()
+    sections = db.execute(select(Site.id.label('site_id'),Site.name.label('site'),
+        *(func.coalesce(aggregates.c[k],0).label(k) for k in ('total','paid','pending','opening','purchases')))
+        .outerjoin(aggregates,aggregates.c.site_id==Site.id).where(Site.account_id==account_id,
+            Site.id.in_(select(history_sites.c.site_id))).order_by(Site.name,Site.id)).mappings().all()
+    totals=ledger.vendor_summary(db,account_id,resource_id).get(resource_id,{})
+    totals['sites']=len(sections)
+    return dict(**ledger.serialize(row), sites=[dict(s) for s in sections],summary=totals)
 
 
 @router.get('/vendors/{resource_id}/obligations')
 def vendor_obligations(resource_id: int, db: DB, admin: Read, site_id: int | None = None,
                        offset: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=200),
                        start: date | None = None, end: date | None = None,
+                       include_cancelled: bool = False,
                        status: str | None = Query(None, pattern='^(Paid|Pending|Partially paid)$')):
     account_id = admin['account_id']
     ledger.owned(db, Vendor, account_id, resource_id)
     if site_id:
         ledger.owned(db, Site, account_id, site_id)
     q = ledger.obligations(db, account_id, vendor_id=resource_id, site_id=site_id)
+    if include_cancelled:
+        history=[select(q)]
+        for model,kind in ((Purchase,'purchase'),(Opening,'opening')):
+            conditions=[model.account_id==account_id,model.vendor_id==resource_id,model.cancelled_on.isnot(None)]
+            if site_id:
+                conditions.append(model.site_id==site_id)
+            history.append(select(literal(kind).label('kind'),model.id,model.vendor_id,model.site_id,model.date,
+                model.total,literal(0).label('paid'),literal(0).label('pending')).where(*conditions))
+        q=union_all(*history).subquery()
     query = select(q)
     if start:
         query = query.where(q.c.date >= start)
@@ -278,6 +310,10 @@ def vendor_obligations(resource_id: int, db: DB, admin: Read, site_id: int | Non
         query = query.where(q.c.date <= end)
     if start and end and start > end:
         ledger.fail('Invalid date range')
+    if status and include_cancelled:
+        query=query.where(or_(
+            (q.c.kind=='purchase') & q.c.id.in_(select(Purchase.id).where(Purchase.account_id==account_id,Purchase.cancelled_on.is_(None))),
+            (q.c.kind=='opening') & q.c.id.in_(select(Opening.id).where(Opening.account_id==account_id,Opening.cancelled_on.is_(None)))))
     if status == 'Paid':
         query = query.where(q.c.pending == 0)
     elif status == 'Pending':
@@ -292,8 +328,10 @@ def vendor_obligations(resource_id: int, db: DB, admin: Read, site_id: int | Non
         item_map.setdefault(item.purchase_id, []).append(ledger.serialize(item))
     for row in rows:
         original = purchases[row['id']] if row['kind'] == 'purchase' else openings[row['id']]
-        row.update(invoice=getattr(original, 'invoice', ''), notes=original.notes,
-                   status=ledger.payment_status(row['total'], row['paid']), items=item_map.get(row['id'], []) if row['kind']=='purchase' else [])
+        row.update(invoice=getattr(original, 'invoice', ''), notes=original.notes,cancelled_on=original.cancelled_on,
+                   correction_reason=original.correction_reason,
+                   status='Cancelled' if original.cancelled_on else ledger.payment_status(row['total'], row['paid']),
+                   items=item_map.get(row['id'], []) if row['kind']=='purchase' else [])
     return rows
 
 
@@ -307,10 +345,12 @@ def payment_history(resource_id: int, db: DB, admin: Read, offset: int = Query(0
     if site_id:
         ledger.owned(db, Site, account_id, site_id)
         query = query.filter(Payment.id.in_(select(Allocation.payment_id).where(Allocation.account_id == account_id, Allocation.site_id == site_id)))
-    if start:
-        query = query.filter(Payment.date >= start)
-    if end:
-        query = query.filter(Payment.date <= end)
+    if start or end:
+        first,last=start or date(2000,1,1),end or date(2100,12,31)
+        if first>last:
+            ledger.fail('Invalid date range')
+        query=query.filter(or_((Payment.date>=first)&(Payment.date<=last),
+                              (Payment.reversed_on>=first)&(Payment.reversed_on<=last)))
     rows = query.order_by(Payment.date.desc(), Payment.id.desc()).offset(offset).limit(limit).all()
     allocations = {}
     for a, site in db.query(Allocation, Site.name).join(Site, Allocation.site_id == Site.id).filter(
@@ -341,3 +381,25 @@ def report(db: DB, admin: Read, start: date | None = None, end: date | None = No
         totals=ledger.site_totals(db,admin['account_id'],first,last)
         data['site_breakdowns']={k:v for k,v in totals.items() if not site_id or k==site_id}
     return data
+
+
+@router.get('/sites-overview')
+def material_sites(db: DB, admin: Read):
+    """Aggregate obligations before items so multi-item invoices cannot multiply money."""
+    account_id = admin['account_id']
+    q = ledger.obligations(db, account_id)
+    totals = select(q.c.site_id,
+        func.sum(case((q.c.kind == 'purchase', q.c.total), else_=0)).label('purchases'),
+        func.sum(q.c.pending).label('pending'),
+        func.count(func.distinct(q.c.vendor_id)).label('vendors'),
+        func.sum(case((q.c.kind == 'purchase', 1), else_=0)).label('purchase_count')
+    ).group_by(q.c.site_id).subquery()
+    counts = select(Purchase.site_id,func.count(func.distinct(Item.category_id)).label('materials')).join(
+        Item,Item.purchase_id == Purchase.id).where(Purchase.account_id == account_id,
+        Item.account_id == account_id,Purchase.cancelled_on.is_(None),Purchase.date <= business_today()).group_by(Purchase.site_id).subquery()
+    rows = db.execute(select(Site.id,Site.name,Site.is_active,
+        func.coalesce(totals.c.purchases,0).label('purchases'),func.coalesce(totals.c.pending,0).label('pending'),
+        func.coalesce(totals.c.vendors,0).label('vendors'),func.coalesce(totals.c.purchase_count,0).label('purchase_count'),
+        func.coalesce(counts.c.materials,0).label('materials')).outerjoin(totals,totals.c.site_id == Site.id).outerjoin(
+        counts,counts.c.site_id == Site.id).where(Site.account_id == account_id).order_by(Site.name,Site.id)).mappings()
+    return [dict(r) for r in rows]

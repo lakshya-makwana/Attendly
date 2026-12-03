@@ -1,4 +1,6 @@
 """Synthetic fixtures only; invoke through scripts/materials_local.py."""
+from scripts.materials_local import require_isolated_materials_environment
+require_isolated_materials_environment()
 import json
 import unittest
 from datetime import date
@@ -87,6 +89,22 @@ class FoundationTests(unittest.TestCase):
         self.assertEqual(client.get(f'/api/materials/vendors/{vendor}', headers=self.other_headers).status_code, 404)
         self.assertEqual(client.get('/api/materials/vendors').status_code, 401)
         self.assertEqual(client.get(f'/api/materials/vendors/{vendor}', headers=self.headers).status_code, 200)
+
+    def test_vendor_with_multisite_opening_balances_is_atomic_and_idempotent(self):
+        key=uuid4().hex
+        payload={'name':'Opening vendor','opening_balances':[{'site_id':self.site,'date':'2026-09-01','total':'250','confirmed':True}]}
+        self.assertEqual(client.post('/api/materials/vendors',headers=self.headers,json=payload).status_code,422)
+        headers={**self.headers,'Idempotency-Key':key}
+        first=client.post('/api/materials/vendors',headers=headers,json=payload)
+        second=client.post('/api/materials/vendors',headers=headers,json=payload)
+        self.assertEqual(first.status_code,201,first.text)
+        self.assertEqual(first.json()['id'],second.json()['id'])
+        detail=client.get(f"/api/materials/vendors/{first.json()['id']}",headers=self.headers).json()
+        self.assertEqual(Decimal(str(detail['summary']['outstanding'])),250)
+        bad={**payload,'name':'Must roll back','opening_balances':[{'site_id':self.other_site,'date':'2026-09-01','total':'100','confirmed':True}]}
+        result=client.post('/api/materials/vendors',headers={**self.headers,'Idempotency-Key':uuid4().hex},json=bad)
+        self.assertEqual(result.status_code,404)
+        self.assertEqual(client.get('/api/materials/vendors',headers=self.headers,params={'search':'Must roll back'}).json()['total'],0)
 
 
 if __name__ == '__main__':

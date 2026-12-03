@@ -36,6 +36,7 @@ import { exportSiteReportPdf } from '../utils/pdfExport';
 import { exportSiteReportExcel } from '../utils/excelExport';
 import ExportFormatModal from '../components/ExportFormatModal';
 import { formatCurrency } from '../utils/formatters';
+import { inr } from '../utils/materials';
 
 const SiteAnalytics = () => {
   const navigate = useNavigate();
@@ -422,6 +423,13 @@ const SiteAnalytics = () => {
         </Card>
       </Box>
 
+      {analyticsData && <Card sx={{p:2}}>
+        <Typography fontWeight={700}>Materials & combined site expenses</Typography>
+        <Typography variant="body2">Selected month materials: {inr(analyticsData.material_expenses)}</Typography>
+        <Typography variant="body2">Labour + materials: {inr(analyticsData.combined_expenses)}</Typography>
+        <Typography variant="body2">Material payments in month: {inr(analyticsData.material_payments)}</Typography>
+        <Typography variant="body2">Current vendor dues · all history: {inr(analyticsData.current_vendor_dues)}</Typography>
+      </Card>}
       {/* Sites Breakdown Cards Stream */}
       {loading ? (
         <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
@@ -544,6 +552,15 @@ const SiteAnalytics = () => {
                   </Typography>
                 </Box>
               </Box>
+              <Box sx={{borderTop:'1px solid #e4e4e7',pt:1.5,mt:1.5}}>
+                <Typography variant="body2" sx={{fontVariantNumeric:'tabular-nums'}}>Materials {inr(site.material_expenses)} · Combined {inr(site.combined_expenses)}</Typography>
+                <Typography variant="body2" sx={{fontVariantNumeric:'tabular-nums'}}>Material payments {inr(site.material_payments)}</Typography>
+                <Typography variant="body2" sx={{fontVariantNumeric:'tabular-nums'}}>Current vendor dues · all history {inr(site.current_vendor_dues)}</Typography>
+                <Box sx={{display:'flex',gap:1,flexWrap:'wrap',mt:1.25}}>
+                  <Button size="small" variant="outlined" onClick={e=>{e.stopPropagation();navigate(`/materials?site_id=${site.site_id}&period=${selectedYear}-${String(selectedMonth).padStart(2,'0')}`);}}>View material purchases</Button>
+                  <Button size="small" variant="outlined" onClick={e=>{e.stopPropagation();navigate(`/materials/report?site_id=${site.site_id}&period=${selectedYear}-${String(selectedMonth).padStart(2,'0')}`);}}>Export combined expense report</Button>
+                </Box>
+              </Box>
             </Card>
           ))}
         </Box>
@@ -587,6 +604,19 @@ const SiteAnalytics = () => {
         <DialogContent className="site-report-content printable-content">
           {selectedSite && (
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
+              <Card sx={{p:2}}><Typography fontWeight={700}>Material expenses {inr(selectedSite.material_expenses)}</Typography>
+                <Typography>Combined labour + materials {inr(selectedSite.combined_expenses)}</Typography>
+                <Typography>Material payments in period {inr(selectedSite.material_payments)}</Typography>
+                <Typography>Current outstanding · all history {inr(selectedSite.current_vendor_dues)}</Typography>
+                <Typography fontWeight={700} sx={{mt:1}}>Categories · item costs before charges / discount</Typography>
+                {selectedSite.material_categories?.map(c=><Typography key={c.id} variant="body2">{c.name}: {inr(c.amount)}</Typography>)}
+                <Typography fontWeight={700} sx={{mt:1}}>Vendors · incurred expenses</Typography>
+                {selectedSite.material_vendors?.map(v=><Typography key={v.id} variant="body2">{v.name}: {inr(v.amount)}</Typography>)}
+                <Typography fontWeight={700} sx={{mt:1}}>Outstanding vendors · all history</Typography>
+                <Box sx={{display:'flex',gap:1,flexWrap:'wrap',mt:0.75}}>
+                  {selectedSite.outstanding_vendors?.map(v=><Button key={v.id} size="small" variant="outlined" onClick={()=>navigate(`/materials/vendors/${v.id}?site_id=${selectedSite.site_id}`)}>{v.name}: {inr(v.amount)}</Button>)}
+                </Box>
+              </Card>
               <Box className="site-report-section printable-section" sx={{ p: 1.5, bgcolor: '#fff7ed', borderRadius: 2, border: '1px solid #fed7aa' }}>
                 <Typography sx={{ color: '#c2410c', fontSize: '0.75rem', fontWeight: 700 }}>
                   Billing Month: {analyticsData?.month_name}

@@ -35,6 +35,7 @@ import {
   Close as CloseIcon,
   Person as PersonIcon,
   ScienceOutlined as DemoIcon
+  , Inventory2Outlined as MaterialsIcon
 } from '@mui/icons-material';
 import { useAuth } from '../context/AuthContext';
 
@@ -43,6 +44,7 @@ const NAV_LINKS = [
   { label: 'Attendance', path: '/attendance', icon: <AttendanceIcon sx={{ fontSize: 20 }} /> },
   { label: 'Workers', path: '/workers', icon: <WorkersIcon sx={{ fontSize: 20 }} /> },
   { label: 'Sites', path: '/sites', icon: <SitesIcon sx={{ fontSize: 20 }} /> },
+  { label: 'Materials', path: '/materials', icon: <MaterialsIcon sx={{ fontSize: 20 }} /> },
   { label: 'Advances', path: '/advances', icon: <AdvancesIcon sx={{ fontSize: 20 }} /> },
   { label: 'Payroll', path: '/payroll', icon: <PayrollIcon sx={{ fontSize: 20 }} /> },
   { label: 'Analytics', path: '/analytics', icon: <AnalyticsIcon sx={{ fontSize: 20 }} /> },
@@ -54,6 +56,7 @@ const BOTTOM_NAV_ITEMS = [
   { label: 'Workers', path: '/workers', icon: <WorkersIcon sx={{ fontSize: 22 }} /> },
   { label: 'Sites', path: '/sites', icon: <SitesIcon sx={{ fontSize: 22 }} /> },
   { label: 'Payroll', path: '/payroll', icon: <PayrollIcon sx={{ fontSize: 22 }} /> },
+  { label: 'Materials', path: '/materials', icon: <MaterialsIcon sx={{ fontSize: 22 }} /> },
 ];
 
 const AppLayout = () => {
@@ -72,6 +75,7 @@ const AppLayout = () => {
     if (path.startsWith('/advances')) return 'Advances';
     if (path.startsWith('/payroll')) return 'Payroll';
     if (path.startsWith('/analytics')) return 'Analytics';
+    if (path.startsWith('/materials')) return 'Materials';
     return 'Workforce & Payroll';
   };
 
@@ -426,7 +430,7 @@ const AppLayout = () => {
         sx={{
           flex: 1,
           py: { xs: 2, sm: 3 },
-          pb: { xs: 'calc(76px + env(safe-area-inset-bottom, 0px))', sm: 4 },
+          pb: { xs: 'calc(76px + env(safe-area-inset-bottom, 0px))', md: 4 },
           px: { xs: 2, sm: 3 }
         }}
       >
@@ -466,9 +470,16 @@ const AppLayout = () => {
           return (
             <Box
               key={tab.path}
+              component="button"
+              type="button"
+              aria-label={tab.label}
+              aria-current={isActive ? 'page' : undefined}
               onClick={() => navigate(tab.path)}
               sx={{
                 flex: 1,
+                border: 0,
+                background: 'transparent',
+                px: 0,
                 display: 'flex',
                 flexDirection: 'column',
                 alignItems: 'center',
@@ -492,7 +503,7 @@ const AppLayout = () => {
                   justifyContent: 'center',
                   color: isActive ? '#09090b' : '#71717a',
                   bgcolor: isActive ? '#f4f4f5' : 'transparent',
-                  px: 1.5,
+                  px: 1,
                   py: 0.35,
                   borderRadius: 9999,
                   transition: 'all 140ms ease-out',
@@ -517,7 +528,7 @@ const AppLayout = () => {
               </Box>
               <Typography
                 sx={{
-                  fontSize: '0.6875rem',
+                  fontSize: { xs: '0.5625rem', sm: '0.6875rem' },
                   fontWeight: isActive ? 700 : 500,
                   color: isActive ? '#09090b' : '#71717a',
                   mt: 0.25,

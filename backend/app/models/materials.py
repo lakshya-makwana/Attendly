@@ -4,6 +4,10 @@ from sqlalchemy import (Column, Integer, String, Boolean, Date, DateTime, Numeri
                         ForeignKey, ForeignKeyConstraint, CheckConstraint, UniqueConstraint, Index, func)
 from ..core.database import Base
 
+MATERIAL_TABLE_NAMES = frozenset({'material_categories', 'vendors', 'material_purchases',
+    'material_purchase_items', 'vendor_opening_balances', 'vendor_payments',
+    'vendor_payment_allocations', 'material_requests'})
+
 
 def now():
     return datetime.now(timezone.utc)

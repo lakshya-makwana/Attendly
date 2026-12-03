@@ -1,5 +1,7 @@
 """Offline SQL generation; does not connect to a database. Review output before applying."""
 from pathlib import Path
+from scripts.materials_local import require_isolated_materials_environment
+require_isolated_materials_environment()
 from sqlalchemy import create_mock_engine
 from app.core.database import Base
 import app.models

@@ -19,6 +19,10 @@ const pageLoaders = {
   Advances: () => import('./pages/Advances'),
   Payroll: () => import('./pages/Payroll'),
   SiteAnalytics: () => import('./pages/SiteAnalytics'),
+  Materials: () => import('./pages/Materials'),
+  MaterialVendorDetail: () => import('./pages/MaterialVendorDetail'),
+  MaterialPurchaseDetail: () => import('./pages/MaterialPurchaseDetail'),
+  MaterialReport: () => import('./pages/MaterialReport'),
 };
 
 // Lazy components are created once per page and reused, so navigating between pages never flashes the
@@ -48,7 +52,8 @@ const whenIdle = (task) => {
 // the PDF/Excel libraries, so they follow in a separate idle slot. Failures are ignored (the page then
 // simply loads on demand).
 const prefetchPages = () => {
-  const { Payroll: loadPayroll, SiteAnalytics: loadSiteAnalytics, ...light } = pageLoaders;
+  const { Payroll: loadPayroll, SiteAnalytics: loadSiteAnalytics, Materials: _materials,
+    MaterialVendorDetail: _vendor, MaterialPurchaseDetail: _purchase, MaterialReport: _report, ...light } = pageLoaders;
   Promise.allSettled(Object.values(light).map((load) => load())).then(() => {
     whenIdle(() => [loadPayroll, loadSiteAnalytics].forEach((load) => load().catch(() => {})));
   });
@@ -128,6 +133,10 @@ function App() {
               <Route path="advances" element={<PageSlot name="Advances" />} />
               <Route path="payroll" element={<PageSlot name="Payroll" />} />
               <Route path="analytics" element={<PageSlot name="SiteAnalytics" />} />
+              <Route path="materials" element={<PageSlot name="Materials" />} />
+              <Route path="materials/vendors/:id" element={<PageSlot name="MaterialVendorDetail" />} />
+              <Route path="materials/purchases/:id" element={<PageSlot name="MaterialPurchaseDetail" />} />
+              <Route path="materials/report" element={<PageSlot name="MaterialReport" />} />
             </Route>
 
             {/* Fallback */}

@@ -1,4 +1,5 @@
 from datetime import date
+import calendar
 from decimal import Decimal
 from typing import Optional
 from fastapi import APIRouter, Depends, Query
@@ -107,8 +108,13 @@ def build_dashboard_metrics(db: Session, account_id: int, today: date, target_ye
 
     current_month_advances = sum((a.amount for a in month_advances), Decimal("0.00"))
     current_month_net = current_month_gross - current_month_advances
+    from ..services.materials import dashboard_totals
+    material = dashboard_totals(db, account_id, date(target_year, target_month, 1),
+                               date(target_year, target_month, calendar.monthrange(target_year, target_month)[1]))
 
     return DashboardMetricsResponse(
+        current_month_material_expenses=material['material_expenses'],
+        current_vendor_outstanding=material['current_outstanding'],
         today=today,
         active_workers=active_workers_count,
         active_sites=active_sites_count,

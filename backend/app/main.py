@@ -5,12 +5,16 @@ from fastapi.middleware.cors import CORSMiddleware
 from .core.database import engine, Base
 from .core.config import settings
 from .api import auth, workers, sites, attendance, advances, payroll, dashboard, analytics, materials
+from .models.materials import MATERIAL_TABLE_NAMES
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Ensure tables exist on startup (handles first-time Neon initialization)
     try:
-        Base.metadata.create_all(bind=engine)
+        # Financial schema installation is explicit and migration-first. Preserve startup handling
+        # for existing tables, but never silently install Materials during an application deploy.
+        Base.metadata.create_all(bind=engine, tables=[t for t in Base.metadata.sorted_tables
+                                                     if t.name not in MATERIAL_TABLE_NAMES])
     except Exception as e:
         print(f"Database initialization warning: {e}")
     yield

@@ -85,6 +85,17 @@ class OpeningInput(Dated):
     confirmed: Literal[True]
 
 
+class InlineOpeningInput(Dated):
+    site_id: int = Field(gt=0)
+    total: PositiveMoney
+    notes: str = Field('', max_length=2000)
+    confirmed: Literal[True]
+
+
+class VendorCreateInput(VendorInput):
+    opening_balances: list[InlineOpeningInput] = Field(default_factory=list,max_length=50)
+
+
 class CorrectionInput(Input):
     confirmed: Literal[True]
     reason: Annotated[str, StringConstraints(min_length=5, max_length=500)]

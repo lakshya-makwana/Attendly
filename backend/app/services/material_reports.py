@@ -23,7 +23,7 @@ def report_data(db, account_id, start, end, vendor_id=None, site_id=None):
         for field, label, sign in ((model.date,kind,1),(reversal,kind+' cancellation',-1)):
             parts.append(select(field.label('date'),literal(label).label('kind'),model.id.label('id'),model.vendor_id,
                 model.site_id,(model.total*sign).label('debit'),literal(Decimal('0')).label('credit'),
-                model.notes.label('notes'),model.correction_reason.label('reason')).where(*base,field >= start,field <= end))
+                model.notes.label('notes'),(model.correction_reason if sign<0 else literal(None)).label('reason')).where(*base,field >= start,field <= end))
     # Each allocation is a dated cash movement. Summing these equals payment totals; site filters
     # select only that site's part of a multi-site payment.
     base=[Allocation.account_id == account_id,Payment.account_id == account_id]
@@ -34,7 +34,7 @@ def report_data(db, account_id, start, end, vendor_id=None, site_id=None):
     for field,label,sign in ((Payment.date,'Payment allocation',1),(Payment.reversed_on,'Payment reversal',-1)):
         parts.append(select(field.label('date'),literal(label).label('kind'),Payment.id.label('id'),Allocation.vendor_id,
             Allocation.site_id,literal(Decimal('0')).label('debit'),(Allocation.amount*sign).label('credit'),
-            Payment.notes.label('notes'),Payment.correction_reason.label('reason')).join(Payment,Payment.id == Allocation.payment_id)
+            Payment.notes.label('notes'),(Payment.correction_reason if sign<0 else literal(None)).label('reason')).join(Payment,Payment.id == Allocation.payment_id)
             .where(*base,field >= start,field <= end))
     events=union_all(*parts).subquery()
     rows=[dict(r) for r in db.execute(select(events,Site.name.label('site'),Vendor.name.label('vendor')).join(
@@ -44,13 +44,24 @@ def report_data(db, account_id, start, end, vendor_id=None, site_id=None):
         ledger.fail('This report exceeds 2,000 ledger rows. Choose a shorter date range or a specific site.',413)
     summary=ledger.period_summary(db,account_id,start,end,site_id,vendor_id)
     opening=ledger.outstanding(db,account_id,start-timedelta(days=1),vendor_id,site_id)
-    running=opening
+    # Business dates have no intra-day accounting order. Show the actual day-end balance
+    # on each row rather than inventing transient negative balances from alphabetic sorting.
+    priorities={'Opening balance':0,'Purchase':1,'Payment allocation':2,'Payment reversal':3,
+                'Opening balance cancellation':4,'Purchase cancellation':4}
+    rows.sort(key=lambda r:(r['date'],priorities[r['kind']],r['id'],r['site_id'],r['debit'],r['credit']))
+    daily={}
     for row in rows:
-        running+=row['debit']-row['credit']
-        row['balance']=running
+        daily[row['date']]=daily.get(row['date'],Decimal('0'))+row['debit']-row['credit']
+    running=opening
+    closing_by_day={}
+    for day in sorted(daily):
+        running+=daily[day]
+        closing_by_day[day]=running
+    for row in rows:
+        row['balance']=closing_by_day[row['date']]
     if running != summary['closing_outstanding']:
         raise RuntimeError('Materials statement reconciliation failed')
-    ids=[r['id'] for r in rows if r['kind']=='Purchase']
+    ids=list({r['id'] for r in rows if r['kind'] in {'Purchase','Purchase cancellation'}})
     purchases=[]
     item_map={}
     for item in db.query(Item).filter(Item.account_id==account_id,Item.purchase_id.in_(ids)).order_by(Item.id):
@@ -60,7 +71,9 @@ def report_data(db, account_id, start, end, vendor_id=None, site_id=None):
     for p,s,v in db.query(Purchase,Site.name,Vendor.name).join(Site,Site.id==Purchase.site_id).join(Vendor,Vendor.id==Purchase.vendor_id).filter(
             Purchase.account_id==account_id,Purchase.id.in_(ids)).order_by(Purchase.date,Purchase.id):
         b=balances.get(p.id,{'paid':0,'pending':0})
-        purchases.append(dict(**ledger.serialize(p),site=s,vendor=v,paid=b['paid'],pending=b['pending'],items=item_map.get(p.id,[])))
+        contribution=(p.total if start<=p.date<=end else Decimal('0'))-(p.total if p.cancelled_on and start<=p.cancelled_on<=end else Decimal('0'))
+        purchases.append(dict(**ledger.serialize(p),site=s,vendor=v,paid=b['paid'],pending=b['pending'],
+            expense_in_period=contribution,items=item_map.get(p.id,[])))
     payment_ids={r['id'] for r in rows if r['kind'] in {'Payment allocation','Payment reversal'}}
     payments=[ledger.serialize(p) for p in db.query(Payment).filter(Payment.account_id==account_id,Payment.id.in_(payment_ids)).order_by(Payment.date,Payment.id)]
     allocations=[]
@@ -71,6 +84,7 @@ def report_data(db, account_id, start, end, vendor_id=None, site_id=None):
     return dict(start=start,end=end,vendor=ledger.serialize(vendor) if vendor else None,
         site=ledger.serialize(site) if site else None,opening_outstanding=opening,period_purchase_total=summary['purchases'],
         **{k:v for k,v in summary.items() if k not in {'start','end','purchases'}},
+        opening_balance_activity=sum((r['debit'] for r in rows if r['kind'].startswith('Opening balance')),Decimal('0')),
         events=rows,purchases=purchases,payments=payments,allocations=allocations)
 
 

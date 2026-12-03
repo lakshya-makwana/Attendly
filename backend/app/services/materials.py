@@ -4,7 +4,7 @@ import json
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
 from fastapi import HTTPException
-from sqlalchemy import and_, or_, func, literal, select, union_all, case
+from sqlalchemy import and_, or_, func, literal, select, union_all, case, text
 from sqlalchemy.dialects.postgresql import insert
 from ..core.business_date import business_today
 from ..models.admin import AdminSettings
@@ -45,6 +45,9 @@ def serialize(row):
 
 def seed_categories(db, account_id):
     # Stable codes keep renamed/deactivated defaults from being recreated on the next visit.
+    if db.query(MaterialCategory.id).filter(MaterialCategory.account_id==account_id,
+            MaterialCategory.default_code.isnot(None)).count()==len(DEFAULT_CATEGORIES):
+        return
     for name in DEFAULT_CATEGORIES:
         db.execute(insert(MaterialCategory).values(account_id=account_id, name=name,
             default_code=name.lower().replace(' ', '_'), is_active=True).on_conflict_do_nothing())
@@ -58,6 +61,7 @@ def financial_write(db, admin, key, operation, payload, model, action):
     A committed request key is retained permanently; replay with a different payload is rejected.
     """
     account_id = admin['account_id']
+    db.execute(text("SET LOCAL lock_timeout = '5s'"))
     db.query(AdminSettings).filter(AdminSettings.id == account_id).with_for_update().one()
     digest = hashlib.sha256((operation + ':' + json.dumps(payload.model_dump(mode='json'),
         sort_keys=True, separators=(',', ':'))).encode()).hexdigest()
@@ -114,12 +118,17 @@ def allocation_plan(db, account_id, data):
     stmt = select(q).where(q.c.pending > 0, q.c.date <= data.date)
     if data.site_ids:
         stmt = stmt.where(q.c.site_id.in_(data.site_ids))
-    rows = [dict(r) for r in db.execute(stmt.order_by(q.c.date, q.c.kind, q.c.id)).mappings()]
+    if data.allocations is not None:
+        stmt = stmt.where(or_(and_(q.c.kind=='purchase',q.c.id.in_([a.id for a in data.allocations if a.kind=='purchase'])),
+                              and_(q.c.kind=='opening',q.c.id.in_([a.id for a in data.allocations if a.kind=='opening']))))
+    rows = [dict(r) for r in db.execute(stmt.order_by(q.c.date, q.c.kind, q.c.id).limit(201)).mappings()]
     # A backdated payment must fit at EVERY subsequent ledger boundary, including before a
     # later reversal. Checking only today's balance would allow historical overpayments.
     histories = {}
     history = db.query(Allocation, Payment).join(Payment, Payment.id == Allocation.payment_id).filter(
-        Allocation.account_id == account_id, Allocation.vendor_id == data.vendor_id).all()
+        Allocation.account_id == account_id, Allocation.vendor_id == data.vendor_id,
+        or_(Allocation.purchase_id.in_([r['id'] for r in rows if r['kind']=='purchase']),
+            Allocation.opening_id.in_([r['id'] for r in rows if r['kind']=='opening']))).all()
     for allocation, payment in history:
         target = ('purchase', allocation.purchase_id) if allocation.purchase_id else ('opening', allocation.opening_id)
         histories.setdefault(target, []).append((allocation.amount, payment.date, payment.reversed_on))

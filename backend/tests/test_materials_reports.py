@@ -2,18 +2,18 @@ import unittest
 from datetime import date
 from decimal import Decimal
 from unittest.mock import patch
-from tests.test_materials_accounting import AccountingTests
+from tests.test_materials_accounting import AccountingFixture
 from tests.test_materials_foundation import client, account
 from app.core.database import SessionLocal
 from app.models import Worker, Attendance, WorkerWageHistory
-from app.models.materials import Vendor, MaterialCategory, MaterialPurchase, VendorPaymentAllocation
+from app.models.materials import Vendor, MaterialCategory, MaterialPurchase, VendorPaymentAllocation, VendorPayment
 from app.services import materials as ledger
 from app.services.material_reports import report_data
 from sqlalchemy.exc import IntegrityError
 
 
-class ReportingTests(AccountingTests):
-    # Reuse the end-to-end fixture helpers and all accounting regressions.
+class ReportingTests(AccountingFixture, unittest.TestCase):
+    # Reuse end-to-end fixture helpers without rediscovering the accounting test cases.
     def test_dashboard_analytics_reports_no_duplicate_invoice_or_payment_totals(self):
         purchase=self.purchase(items=[dict(category_id=self.category,quantity='2',unit='Bags',rate='100'),
                                       dict(category_id=self.category,quantity='3',unit='Pieces',rate='50')],transport='10',discount='5')
@@ -80,11 +80,39 @@ class ReportingTests(AccountingTests):
 
     def test_database_rejects_cross_account_allocation_target(self):
         p=self.purchase()
-        pay=self.payment('10')
         with SessionLocal() as db:
-            db.add(VendorPaymentAllocation(account_id=self.other,vendor_id=self.vendor,site_id=self.site,payment_id=pay['id'],purchase_id=p['id'],amount=Decimal('1')))
-            with self.assertRaises(IntegrityError):db.commit()
+            vendor=Vendor(account_id=self.other,name='Other-account vendor');db.add(vendor);db.flush()
+            pay=VendorPayment(account_id=self.other,vendor_id=vendor.id,date=date(2026,10,2),total=Decimal('1'),method='Cash');db.add(pay);db.flush()
+            db.add(VendorPaymentAllocation(account_id=self.other,vendor_id=vendor.id,site_id=self.site,payment_id=pay.id,purchase_id=p['id'],amount=Decimal('1')))
+            with self.assertRaises(IntegrityError) as error:db.commit()
+            self.assertEqual(error.exception.orig.pgcode,'23503')
             db.rollback()
+
+    def test_day_end_balances_and_cancelled_site_history(self):
+        p=self.purchase()
+        pay=self.payment('100',date='2026-10-01')
+        self.post(f"/payments/{pay['id']}/reverse",dict(confirmed=True,reason='Wrong payment entered'))
+        self.post(f"/purchases/{p['id']}/correct",dict(confirmed=True,reason='Wrong purchase entered'))
+        with SessionLocal() as db:
+            r=report_data(db,self.account,date(2026,10,1),date(2026,12,31),self.vendor)
+            self.assertTrue(all(e['balance']>=0 for e in r['events']))
+            self.assertEqual(r['closing_outstanding'],0)
+            self.assertEqual(sum(p['expense_in_period'] for p in r['purchases']),r['material_expenses'])
+        vendor=client.get(f'/api/materials/vendors/{self.vendor}',headers=self.headers).json()
+        self.assertEqual(len(vendor['sites']),1)
+        history=client.get(f'/api/materials/vendors/{self.vendor}/obligations',headers=self.headers,params={'include_cancelled':True}).json()
+        self.assertEqual(history[0]['status'],'Cancelled')
+        paid=client.get(f'/api/materials/vendors/{self.vendor}/obligations',headers=self.headers,params={'include_cancelled':True,'status':'Paid'}).json()
+        self.assertEqual(paid,[])
+
+    def test_reversal_activity_filter_and_report_limit(self):
+        self.purchase();pay=self.payment('50')
+        self.post(f"/payments/{pay['id']}/reverse",dict(confirmed=True,reason='Incorrect payment entry'))
+        history=client.get(f'/api/materials/vendors/{self.vendor}/payments',headers=self.headers,params={'start':'2026-12-01','end':'2026-12-31'}).json()
+        self.assertEqual(history['total'],1)
+        with patch('app.services.material_reports.REPORT_LIMIT',0):
+            r=client.get('/api/materials/reports',headers=self.headers,params={'start':'2026-10-01','end':'2026-12-31'})
+            self.assertEqual(r.status_code,413,r.text)
 
 
 if __name__=='__main__':

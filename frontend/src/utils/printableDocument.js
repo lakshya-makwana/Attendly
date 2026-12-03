@@ -54,6 +54,19 @@ const toolbarButtons = `<div class="screen-bar-actions">
 
 const toolbarScript = `<script>${PRINT_TOOLBAR_SCRIPT}</script>`;
 
+// Materials reports share the same escaped, CSP-pinned document and mobile print/share lifecycle.
+export const generateMaterialsDocumentHtml = ({title,subtitle,sections}) => `<!doctype html><html>${documentHead(title).replace('</head>',`<style>
+  .document {max-width: 1200px; margin:auto; padding:16px; background:white;}
+  .material-table {overflow-x:auto; margin-bottom:20px;}
+  .material-table .wide {min-width:900px;}
+  @media print {@page {size:A4 landscape; margin:10mm;} .document {padding:0;} .material-table {overflow:visible;}
+    .material-table .wide {min-width:0;table-layout:fixed;} .material-table th,.material-table td {font-size:8px;padding:3px;overflow-wrap:anywhere;}}
+  </style></head>`)}<body>
+  <div class="screen-bar">${toolbarButtons}</div><main class="document"><h1>${esc(title)}</h1><p>${esc(subtitle)}</p>
+  ${sections.map(section=>`<h2>${esc(section.title)}</h2><div class="material-table"><table class="${section.columns.length>5?'wide':''}"><thead><tr>${section.columns.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead>
+  <tbody>${section.rows.map(row=>`<tr>${row.map(c=>`<td>${esc(typeof c === 'number' ? c.toLocaleString('en-IN',{maximumFractionDigits:4}) : c ?? '')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`).join('')}
+  </main>${toolbarScript}</body></html>`;
+
 const getCommonStyles = () => `
   @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
 

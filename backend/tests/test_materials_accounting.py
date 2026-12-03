@@ -16,7 +16,7 @@ from app.services.materials import outstanding, period_summary
 from app.core.business_date import business_today
 
 
-class AccountingTests(unittest.TestCase):
+class AccountingFixture:
     def setUp(self):
         self.account, self.site, self.headers = account()
         self.other, self.other_site, self.other_headers = account()
@@ -52,6 +52,59 @@ class AccountingTests(unittest.TestCase):
     def balance(self, day=None):
         with SessionLocal() as db:
             return outstanding(db, self.account, day, self.vendor)
+
+
+class AccountingTests(AccountingFixture, unittest.TestCase):
+    def test_purchase_replacement_and_invalid_correction_roll_back_atomically(self):
+        original=self.purchase()
+        replacement=dict(date=business_today().isoformat(),site_id=self.site,vendor_id=self.vendor,
+            items=[dict(category_id=self.category,quantity='2',rate='40',unit='Bags')])
+        bad={**replacement,'site_id':self.other_site}
+        response=self.request(f"/purchases/{original['id']}/correct",dict(confirmed=True,reason='Correct quantity',replacement=bad))
+        self.assertEqual(response.status_code,404)
+        self.assertEqual(self.balance(),100)
+        row=client.get(f"/api/materials/purchases/{original['id']}",headers=self.headers).json()
+        self.assertIsNone(row['cancelled_on'])
+        corrected=self.post(f"/purchases/{original['id']}/correct",dict(confirmed=True,reason='Correct quantity',replacement=replacement))
+        self.assertEqual(corrected['replaces_id'],original['id'])
+        self.assertEqual(self.balance(),80)
+        self.assertEqual(self.balance(date(2026,11,30)),100)
+        vendor=client.get(f'/api/materials/vendors/{self.vendor}',headers=self.headers)
+        self.assertEqual(vendor.status_code,200,vendor.text)
+        logs=client.get(f'/api/materials/vendors/{self.vendor}/obligations',headers=self.headers,params={'include_cancelled':True}).json()
+        self.assertEqual({r['status'] for r in logs},{'Cancelled','Pending'})
+        self.assertEqual(len(logs),2)
+
+    def test_opening_invalid_paid_correction_and_payment_reversal(self):
+        body=dict(vendor_id=self.vendor,site_id=self.site,date='2026-09-01',total='100',confirmed=True)
+        for change in [dict(total='0'),dict(total='-1'),dict(confirmed=False),dict(date='2099-01-01')]:
+            self.assertEqual(self.request('/openings',{**body,**change}).status_code,422)
+        opening=self.post('/openings',body)
+        payment=self.payment('20')
+        response=self.request(f"/openings/{opening['id']}/correct",dict(confirmed=True,reason='Incorrect opening entry',replacement={**body,'total':'10'}))
+        self.assertEqual(response.status_code,409)
+        self.assertEqual(self.balance(),80)
+        self.post(f"/payments/{payment['id']}/reverse",dict(confirmed=True,reason='Wrong opening payment'))
+        self.assertEqual(self.balance(),100)
+
+    def test_concurrent_purchase_creation_with_initial_payment_only_once(self):
+        key=uuid4().hex
+        body=dict(date='2026-10-01',site_id=self.site,vendor_id=self.vendor,initial_payment='20',method='Cash',
+                  items=[dict(category_id=self.category,quantity='1',unit='Bags',rate='100')])
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            rows=list(pool.map(lambda _:self.request('/purchases',body,key),range(2)))
+        self.assertEqual([r.status_code for r in rows],[201,201])
+        self.assertEqual(rows[0].json()['id'],rows[1].json()['id'])
+        self.assertEqual(self.balance(),80)
+        self.assertEqual(len(rows[0].json()['payments']),1)
+
+    def test_correction_requires_confirmation_reason_and_request_key(self):
+        original=self.purchase()
+        for body in [dict(confirmed=False,reason='Wrong invoice'),dict(confirmed=True,reason='bad'),dict(confirmed=True,reason='     ')]:
+            self.assertEqual(self.request(f"/purchases/{original['id']}/correct",body).status_code,422)
+        body=dict(site_id=self.site,vendor_id=self.vendor,items=[dict(category_id=self.category,quantity='1',unit='Bags',rate='100')])
+        self.assertEqual(client.post('/api/materials/purchases',headers=self.headers,json=body).status_code,422)
+        self.assertEqual(self.balance(),100)
 
     def test_multi_item_decimal_rounding_charges_discount_initial_payment(self):
         row = self.purchase(items=[dict(category_id=self.category, quantity='1.005', unit='Tonnes', rate='1'),

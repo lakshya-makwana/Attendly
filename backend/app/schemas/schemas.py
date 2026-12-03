@@ -270,6 +270,8 @@ class MonthlyPayrollResponse(BaseModel):
 
 # --- Dashboard Schemas ---
 class DashboardMetricsResponse(BaseModel):
+    current_month_material_expenses: Decimal = Decimal('0')
+    current_vendor_outstanding: Decimal = Decimal('0')
     today: date
     active_workers: int
     active_sites: int
@@ -282,6 +284,13 @@ class DashboardMetricsResponse(BaseModel):
     current_month_net: Decimal
 
 class SiteSummaryItem(BaseModel):
+    material_expenses: Decimal = Decimal('0')
+    material_payments: Decimal = Decimal('0')
+    current_vendor_dues: Decimal = Decimal('0')
+    combined_expenses: Decimal = Decimal('0')
+    material_categories: list[dict] = Field(default_factory=list)
+    material_vendors: list[dict] = Field(default_factory=list)
+    outstanding_vendors: list[dict] = Field(default_factory=list)
     site_id: int
     site_name: str
     address: Optional[str] = None
@@ -317,6 +326,13 @@ class SiteWorkerDetail(BaseModel):
     dates_worked: List[SiteDateWorkDetail]
 
 class SiteAnalyticsItem(BaseModel):
+    material_expenses: Decimal = Decimal('0')
+    material_payments: Decimal = Decimal('0')
+    current_vendor_dues: Decimal = Decimal('0')
+    combined_expenses: Decimal = Decimal('0')
+    material_categories: list[dict] = Field(default_factory=list)
+    material_vendors: list[dict] = Field(default_factory=list)
+    outstanding_vendors: list[dict] = Field(default_factory=list)
     site_id: int
     site_name: str
     address: Optional[str] = None
@@ -327,6 +343,10 @@ class SiteAnalyticsItem(BaseModel):
     workers: List[SiteWorkerDetail]
 
 class MonthlySiteAnalyticsResponse(BaseModel):
+    material_expenses: Decimal = Decimal('0')
+    material_payments: Decimal = Decimal('0')
+    current_vendor_dues: Decimal = Decimal('0')
+    combined_expenses: Decimal = Decimal('0')
     year: int
     month: int
     month_name: str
