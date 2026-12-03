@@ -92,20 +92,21 @@ const SiteAnalytics = () => {
     ? 'Lifetime (All History)'
     : `${MONTH_NAMES[selectedMonth - 1]} ${selectedYear}`;
 
+  const totalLabour = Number(analyticsData?.total_labour_expense || 0);
+  const totalMaterial = Number(analyticsData?.material_expenses || 0);
+  const totalCombined = Number(analyticsData?.combined_expenses || 0);
+  const overallHasBar = totalCombined > 0 && totalLabour >= 0 && totalMaterial >= 0;
+  const overallLabourPct = overallHasBar ? Math.round((totalLabour / totalCombined) * 100) : 0;
+  const totalVendorDues = Number(analyticsData?.current_vendor_dues || 0);
   const unassignedLabour = Number(analyticsData?.unassigned_labour_expense || 0);
 
   return (
-    <Box sx={{display: 'flex', flexDirection: 'column', gap: 2.25, maxWidth: 1200, width: '100%', mx: 'auto', pb: {xs: 4, sm: 6}}}>
-      {/* Page Header */}
-      <Box sx={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, pt: 0.5}}>
-        <Box sx={{minWidth: 0, flex: 1}}>
-          <Typography sx={{fontWeight: 800, fontSize: {xs: '1.35rem', sm: '1.5rem'}, color: '#09090b', letterSpacing: '-0.02em', lineHeight: 1.2}}>
-            Site Analytics
-          </Typography>
-          <Typography sx={{color: '#71717a', fontSize: '0.75rem', fontWeight: 500, mt: 0.25}}>
-            Combined site expenses across labour and materials
-          </Typography>
-        </Box>
+    <Box sx={{display: 'flex', flexDirection: 'column', gap: 2, maxWidth: 1200, width: '100%', mx: 'auto', pb: {xs: 4, sm: 6}}}>
+      {/* 1. Site Analytics Heading + Manage Sites Action */}
+      <Box sx={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1.5, pt: 0.5}}>
+        <Typography sx={{fontWeight: 800, fontSize: {xs: '1.35rem', sm: '1.5rem'}, color: '#09090b', letterSpacing: '-0.02em', lineHeight: 1.2}}>
+          Site Analytics
+        </Typography>
 
         <Button
           variant="outlined"
@@ -120,6 +121,7 @@ const SiteAnalytics = () => {
             bgcolor: '#ffffff',
             minHeight: 38,
             px: 2,
+            flexShrink: 0,
             touchAction: 'manipulation',
             transition: 'transform 140ms cubic-bezier(0.23, 1, 0.32, 1), background-color 140ms ease-out',
             '@media (hover: hover) and (pointer: fine)': {
@@ -132,50 +134,8 @@ const SiteAnalytics = () => {
         </Button>
       </Box>
 
-      {/* Period Scope Toggle + Month/Year Selector */}
+      {/* 2. Month/Year Selector & 3. Compact Monthly/Lifetime Selection */}
       <Box sx={{display: 'flex', flexDirection: {xs: 'column', sm: 'row'}, gap: 1.25, alignItems: {sm: 'center'}, justifyContent: 'space-between'}}>
-        <Box
-          sx={{
-            display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
-            p: 0.4,
-            bgcolor: '#f4f4f5',
-            borderRadius: '10px',
-            border: '1px solid #e4e4e7',
-            width: {xs: '100%', sm: 260},
-          }}
-        >
-          {[
-            ['month', 'Selected Month'],
-            ['lifetime', 'Lifetime'],
-          ].map(([key, label]) => {
-            const active = scope === key;
-            return (
-              <Box
-                key={key}
-                component="button"
-                type="button"
-                onClick={() => setScope(key)}
-                sx={{
-                  border: 0,
-                  borderRadius: '8px',
-                  py: 0.85,
-                  px: 1.5,
-                  fontSize: '0.8125rem',
-                  fontWeight: active ? 700 : 500,
-                  color: active ? '#ffffff' : '#52525b',
-                  bgcolor: active ? '#09090b' : 'transparent',
-                  cursor: 'pointer',
-                  transition: 'background-color 140ms ease-out, color 140ms ease-out',
-                  touchAction: 'manipulation',
-                }}
-              >
-                {label}
-              </Box>
-            );
-          })}
-        </Box>
-
         {scope === 'month' ? (
           <Box
             sx={{
@@ -250,17 +210,62 @@ const SiteAnalytics = () => {
               fontSize: '0.8125rem',
               fontWeight: 600,
               color: '#09090b',
-              textAlign: {xs: 'center', sm: 'right'},
+              textAlign: {xs: 'center', sm: 'left'},
+              flex: {sm: 1},
+              maxWidth: {sm: 340},
             }}
           >
             All history{analyticsData?.period_end ? ` · Up to ${formatDateIndian(analyticsData.period_end)}` : ''}
           </Box>
         )}
+
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            p: 0.35,
+            bgcolor: '#f4f4f5',
+            borderRadius: '10px',
+            border: '1px solid #e4e4e7',
+            width: {xs: '100%', sm: 220},
+            flexShrink: 0,
+          }}
+        >
+          {[
+            ['month', 'Monthly'],
+            ['lifetime', 'Lifetime'],
+          ].map(([key, label]) => {
+            const active = scope === key;
+            return (
+              <Box
+                key={key}
+                component="button"
+                type="button"
+                onClick={() => setScope(key)}
+                sx={{
+                  border: 0,
+                  borderRadius: '8px',
+                  py: 0.75,
+                  px: 1.5,
+                  fontSize: '0.8125rem',
+                  fontWeight: active ? 700 : 500,
+                  color: active ? '#ffffff' : '#52525b',
+                  bgcolor: active ? '#09090b' : 'transparent',
+                  cursor: 'pointer',
+                  transition: 'background-color 140ms ease-out, color 140ms ease-out',
+                  touchAction: 'manipulation',
+                }}
+              >
+                {label}
+              </Box>
+            );
+          })}
+        </Box>
       </Box>
 
-      {/* Overall Combined Site Cost + Secondary Workforce/Dues Metrics */}
+      {/* 4. Black Financial Summary Card + 5. Compact Workforce Summary + 6. All-Time Vendor Dues */}
       {analyticsData && (
-        <Box sx={{display: 'flex', flexDirection: 'column', gap: 1.5}}>
+        <Box sx={{display: 'flex', flexDirection: 'column', gap: 1.25}}>
           <Card
             elevation={0}
             sx={{
@@ -272,17 +277,29 @@ const SiteAnalytics = () => {
             }}
           >
             <Typography sx={{fontSize: '0.75rem', fontWeight: 600, color: '#a1a1aa', textTransform: 'uppercase', letterSpacing: '0.05em'}}>
-              Total site expenses · {periodLabel}
+              Total expenses
             </Typography>
-            <Typography sx={{color: '#ffffff', fontWeight: 800, fontSize: {xs: '1.75rem', sm: '2rem'}, letterSpacing: '-0.03em', mt: 0.5, fontVariantNumeric: 'tabular-nums', lineHeight: 1.15}}>
-              {inr(analyticsData.combined_expenses)}
+            <Typography sx={{color: '#ffffff', fontWeight: 800, fontSize: {xs: '1.85rem', sm: '2.1rem'}, letterSpacing: '-0.03em', mt: 0.4, fontVariantNumeric: 'tabular-nums', lineHeight: 1.15}}>
+              {inr(totalCombined)}
             </Typography>
+
+            {overallHasBar && (
+              <Box sx={{display: 'flex', height: 5, borderRadius: 99, overflow: 'hidden', bgcolor: 'rgba(255,255,255,0.16)', mt: 1.5}}>
+                {totalLabour > 0 && (
+                  <Box sx={{width: `${overallLabourPct}%`, minWidth: 3, bgcolor: '#ffffff'}} />
+                )}
+                {totalMaterial > 0 && (
+                  <Box sx={{flex: 1, bgcolor: '#71717a'}} />
+                )}
+              </Box>
+            )}
+
             <Box
               sx={{
                 display: 'grid',
                 gridTemplateColumns: '1fr 1fr',
                 gap: 2,
-                mt: 1.75,
+                mt: 1.5,
                 pt: 1.5,
                 borderTop: '1px solid rgba(255,255,255,0.14)',
               }}
@@ -290,58 +307,96 @@ const SiteAnalytics = () => {
               <Box>
                 <Typography sx={{fontSize: '0.75rem', color: '#a1a1aa'}}>Labour expenses</Typography>
                 <Typography sx={{color: '#ffffff', fontSize: '1rem', fontWeight: 700, mt: 0.25, fontVariantNumeric: 'tabular-nums'}}>
-                  {inr(analyticsData.total_labour_expense)}
+                  {inr(totalLabour)}
                 </Typography>
               </Box>
               <Box>
                 <Typography sx={{fontSize: '0.75rem', color: '#a1a1aa'}}>Material expenses</Typography>
                 <Typography sx={{color: '#ffffff', fontSize: '1rem', fontWeight: 700, mt: 0.25, fontVariantNumeric: 'tabular-nums'}}>
-                  {inr(analyticsData.material_expenses)}
+                  {inr(totalMaterial)}
                 </Typography>
               </Box>
             </Box>
           </Card>
 
-          <Box sx={{display: 'grid', gridTemplateColumns: {xs: 'repeat(2, 1fr)', sm: 'repeat(4, 1fr)'}, gap: 1.25}}>
+          {/* 5. One compact workforce summary */}
+          <Card
+            elevation={0}
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(3, 1fr)',
+              borderRadius: '12px',
+              border: '1px solid #e4e4e7',
+              bgcolor: '#ffffff',
+              overflow: 'hidden',
+            }}
+          >
             {[
-              ['Active Sites', analyticsData.total_sites_used || 0, 'With expenses or work'],
-              ['Unique Workers', analyticsData.total_unique_workers || 0, scope === 'lifetime' ? 'All history' : 'In selected month'],
-              ['Total Units', parseFloat(analyticsData.total_work_units || 0).toFixed(1), 'Total man-days'],
-              ['Vendor Dues', inr(analyticsData.current_vendor_dues), 'All-history unpaid dues'],
-            ].map(([label, val, sub], idx) => (
-              <Card
+              ['Active sites', analyticsData.total_sites_used || 0],
+              ['Unique workers', analyticsData.total_unique_workers || 0],
+              ['Work units', parseFloat(analyticsData.total_work_units || 0).toFixed(1)],
+            ].map(([label, val], idx) => (
+              <Box
                 key={label}
-                elevation={0}
                 sx={{
-                  p: {xs: 1.5, sm: 1.75},
-                  borderRadius: '12px',
-                  border: '1px solid #e4e4e7',
-                  bgcolor: '#ffffff',
+                  px: {xs: 1.25, sm: 2},
+                  py: 1.35,
+                  borderRight: idx < 2 ? '1px solid #f4f4f5' : 0,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'space-between',
+                  gap: 0.4,
                 }}
               >
                 <Typography sx={{color: '#71717a', fontSize: '0.6875rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.03em'}}>
                   {label}
                 </Typography>
-                <Typography
-                  sx={{
-                    fontWeight: 800,
-                    fontSize: {xs: '1.15rem', sm: '1.3rem'},
-                    color: idx === 3 && Number(analyticsData.current_vendor_dues || 0) > 0 ? materialColors.pending : '#09090b',
-                    mt: 0.4,
-                    fontVariantNumeric: 'tabular-nums',
-                    lineHeight: 1.2,
-                  }}
-                >
+                <Typography sx={{color: '#09090b', fontWeight: 800, fontSize: {xs: '1.1rem', sm: '1.25rem'}, mt: 0.25, fontVariantNumeric: 'tabular-nums', lineHeight: 1.2}}>
                   {val}
                 </Typography>
-                <Typography sx={{color: '#a1a1aa', fontSize: '0.6875rem', mt: 0.25}}>{sub}</Typography>
-              </Card>
+              </Box>
             ))}
-          </Box>
+          </Card>
+
+          {/* 6. Outstanding vendor dues (all-time) */}
+          <Card
+            elevation={0}
+            sx={{
+              px: {xs: 1.5, sm: 2},
+              py: 1.35,
+              borderRadius: '12px',
+              border: '1px solid #e4e4e7',
+              bgcolor: '#ffffff',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 1.5,
+            }}
+          >
+            <Box>
+              <Typography sx={{color: '#09090b', fontSize: '0.8125rem', fontWeight: 600}}>
+                Outstanding vendor dues
+              </Typography>
+              <Typography sx={{color: '#71717a', fontSize: '0.6875rem'}}>
+                All-time unpaid balance across all sites
+              </Typography>
+            </Box>
+            <Typography
+              sx={{
+                fontWeight: 800,
+                fontSize: {xs: '1.05rem', sm: '1.15rem'},
+                color: totalVendorDues > 0 ? materialColors.pending : '#09090b',
+                fontVariantNumeric: 'tabular-nums',
+                flexShrink: 0,
+              }}
+            >
+              {inr(totalVendorDues)}
+            </Typography>
+          </Card>
 
           {unassignedLabour > 0 && (
             <Typography sx={{fontSize: '0.75rem', color: '#71717a', px: 0.5, fontVariantNumeric: 'tabular-nums'}}>
-              Note: {inr(unassignedLabour)} in labour attendance is not assigned to a site and is excluded from site cards above.
+              Note: {inr(unassignedLabour)} in labour attendance is not assigned to a site.
             </Typography>
           )}
         </Box>
@@ -367,7 +422,6 @@ const SiteAnalytics = () => {
             const combined = Number(site.combined_expenses || 0);
             const showBar = combined > 0 && labour >= 0 && material >= 0;
             const labourPct = showBar ? Math.round((labour / combined) * 100) : 0;
-            const dues = Number(site.current_vendor_dues || 0);
 
             return (
               <Card
@@ -463,15 +517,13 @@ const SiteAnalytics = () => {
                   </Box>
                 </Box>
 
-                {/* Compact Workforce & All-History Vendor Dues Footer */}
-                <Box sx={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1, fontSize: '0.75rem', color: '#71717a', fontVariantNumeric: 'tabular-nums'}}>
+                {/* Compact Workforce Summary Footer (detailed payments/dues live inside Site Expense Report) */}
+                <Box sx={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, fontSize: '0.75rem', color: '#71717a', fontVariantNumeric: 'tabular-nums'}}>
                   <span>
-                    Workers: <strong style={{color: '#09090b'}}>{site.unique_worker_count}</strong> · Work units:{' '}
-                    <strong style={{color: '#09090b'}}>{parseFloat(site.total_work_units).toFixed(1)}</strong>
+                    Workers: <strong style={{color: '#09090b'}}>{site.unique_worker_count}</strong>
                   </span>
                   <span>
-                    Outstanding dues (all history):{' '}
-                    <strong style={{color: dues > 0 ? materialColors.pending : '#09090b'}}>{inr(dues)}</strong>
+                    Work units: <strong style={{color: '#09090b'}}>{parseFloat(site.total_work_units).toFixed(1)}</strong>
                   </span>
                 </Box>
               </Card>
