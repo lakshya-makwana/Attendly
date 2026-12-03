@@ -117,18 +117,18 @@ function SiteLedger({site, onClose}) {
                 display: 'grid',
                 gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
                 gap: 1.5,
-                borderTop: '1px solid rgba(255,255,255,0.14)',
+                borderTop: `1px solid ${materialColors.line}`,
                 mt: 2,
                 pt: 1.75,
               }}
             >
               {[
-                ['Vendors', String(site.vendors || 0), '#ffffff'],
-                ['Materials', String(site.materials || 0), '#ffffff'],
-                ['Due', inr(site.pending), Number(site.pending) > 0 ? materialColors.pendingBright : '#d4d4d8'],
+                ['Vendors', String(site.vendors || 0), materialColors.ink],
+                ['Materials', String(site.materials || 0), materialColors.ink],
+                ['Due', inr(site.pending), Number(site.pending) > 0 ? materialColors.pending : materialColors.muted],
               ].map(([label, value, color]) => (
                 <Box key={label} sx={{minWidth: 0}}>
-                  <Typography sx={{fontSize: 10, fontWeight: 600, color: '#a1a1aa', textTransform: 'uppercase', letterSpacing: '0.06em', mb: 0.4}}>
+                  <Typography sx={{fontSize: 10, fontWeight: 600, color: materialColors.muted, textTransform: 'uppercase', letterSpacing: '0.06em', mb: 0.4}}>
                     {label}
                   </Typography>
                   <Typography sx={{fontSize: 14, fontWeight: 700, color, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere'}}>
@@ -256,9 +256,9 @@ export default function MaterialSites({onAdd}) {
       </Box>
       <Button variant="contained" fullWidth onClick={onAdd}>+ Add purchase</Button>
       <MaterialTotals label="All site material costs" total={rows?.reduce((n, s) => n + Number(s.purchases), 0)}>
-        <Typography sx={{color: '#a1a1aa', fontSize: 12, mt: 2, pt: 1.75, borderTop: '1px solid rgba(255,255,255,0.14)', fontVariantNumeric: 'tabular-nums'}}>
+        <Typography sx={{color: materialColors.muted, fontSize: 12, mt: 2, pt: 1.75, borderTop: `1px solid ${materialColors.line}`, fontVariantNumeric: 'tabular-nums'}}>
           {plural(totalPurchases, 'purchase')} · {plural(rows?.length || 0, 'site')} ·{' '}
-          <Box component="span" sx={{color: materialColors.pendingBright, fontWeight: 600}}>
+          <Box component="span" sx={{color: Number(totalPending) > 0 ? materialColors.pending : materialColors.muted, fontWeight: 600}}>
             {inr(totalPending)} due
           </Box>
         </Typography>

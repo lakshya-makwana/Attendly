@@ -263,33 +263,33 @@ const SiteAnalytics = () => {
         </Box>
       </Box>
 
-      {/* 4. Black Financial Summary Card + 5. Compact Workforce Summary + 6. All-Time Vendor Dues */}
+      {/* 4. White Financial Summary Card + 5. Compact Workforce Summary + 6. All-Time Vendor Dues */}
       {analyticsData && (
         <Box sx={{display: 'flex', flexDirection: 'column', gap: 1.25}}>
           <Card
             elevation={0}
             sx={{
-              bgcolor: '#09090b',
-              color: '#ffffff',
+              bgcolor: '#ffffff',
+              color: '#09090b',
               borderRadius: '16px',
               p: {xs: 2, sm: 2.5},
-              border: '1px solid #09090b',
+              border: '1px solid #e4e4e7',
             }}
           >
-            <Typography sx={{fontSize: '0.75rem', fontWeight: 600, color: '#a1a1aa', textTransform: 'uppercase', letterSpacing: '0.05em'}}>
+            <Typography sx={{fontSize: '0.75rem', fontWeight: 600, color: '#71717a', textTransform: 'uppercase', letterSpacing: '0.05em'}}>
               Total expenses
             </Typography>
-            <Typography sx={{color: '#ffffff', fontWeight: 800, fontSize: {xs: '1.85rem', sm: '2.1rem'}, letterSpacing: '-0.03em', mt: 0.4, fontVariantNumeric: 'tabular-nums', lineHeight: 1.15}}>
+            <Typography sx={{color: '#09090b', fontWeight: 800, fontSize: {xs: '1.85rem', sm: '2.1rem'}, letterSpacing: '-0.03em', mt: 0.4, fontVariantNumeric: 'tabular-nums', lineHeight: 1.15}}>
               {inr(totalCombined)}
             </Typography>
 
             {overallHasBar && (
-              <Box sx={{display: 'flex', height: 5, borderRadius: 99, overflow: 'hidden', bgcolor: 'rgba(255,255,255,0.16)', mt: 1.5}}>
+              <Box sx={{display: 'flex', height: 5, borderRadius: 99, overflow: 'hidden', bgcolor: '#e4e4e7', mt: 1.5}}>
                 {totalLabour > 0 && (
-                  <Box sx={{width: `${overallLabourPct}%`, minWidth: 3, bgcolor: '#ffffff'}} />
+                  <Box sx={{width: `${overallLabourPct}%`, minWidth: 3, bgcolor: '#09090b'}} />
                 )}
                 {totalMaterial > 0 && (
-                  <Box sx={{flex: 1, bgcolor: '#71717a'}} />
+                  <Box sx={{flex: 1, bgcolor: '#a1a1aa'}} />
                 )}
               </Box>
             )}
@@ -301,18 +301,18 @@ const SiteAnalytics = () => {
                 gap: 2,
                 mt: 1.5,
                 pt: 1.5,
-                borderTop: '1px solid rgba(255,255,255,0.14)',
+                borderTop: '1px solid #e4e4e7',
               }}
             >
               <Box>
-                <Typography sx={{fontSize: '0.75rem', color: '#a1a1aa'}}>Labour expenses</Typography>
-                <Typography sx={{color: '#ffffff', fontSize: '1rem', fontWeight: 700, mt: 0.25, fontVariantNumeric: 'tabular-nums'}}>
+                <Typography sx={{fontSize: '0.75rem', color: '#71717a'}}>Labour expenses</Typography>
+                <Typography sx={{color: '#09090b', fontSize: '1rem', fontWeight: 700, mt: 0.25, fontVariantNumeric: 'tabular-nums'}}>
                   {inr(totalLabour)}
                 </Typography>
               </Box>
               <Box>
-                <Typography sx={{fontSize: '0.75rem', color: '#a1a1aa'}}>Material expenses</Typography>
-                <Typography sx={{color: '#ffffff', fontSize: '1rem', fontWeight: 700, mt: 0.25, fontVariantNumeric: 'tabular-nums'}}>
+                <Typography sx={{fontSize: '0.75rem', color: '#71717a'}}>Material expenses</Typography>
+                <Typography sx={{color: '#09090b', fontSize: '1rem', fontWeight: 700, mt: 0.25, fontVariantNumeric: 'tabular-nums'}}>
                   {inr(totalMaterial)}
                 </Typography>
               </Box>

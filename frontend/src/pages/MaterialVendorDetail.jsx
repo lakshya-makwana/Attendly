@@ -247,17 +247,17 @@ export default function MaterialVendorDetail() {
                 display: 'grid',
                 gridTemplateColumns: '1fr 1fr',
                 gap: 2,
-                borderTop: '1px solid rgba(255,255,255,0.14)',
+                borderTop: `1px solid ${materialColors.line}`,
                 mt: 2.25,
                 pt: 1.75,
               }}
             >
               {[
-                ['Paid', data.summary.payments, '#ffffff'],
-                ['Amount due', data.summary.outstanding, Number(data.summary.outstanding) > 0 ? materialColors.pendingBright : '#d4d4d8'],
+                ['Paid', data.summary.payments, materialColors.paid],
+                ['Amount due', data.summary.outstanding, Number(data.summary.outstanding) > 0 ? materialColors.pending : materialColors.muted],
               ].map(([label, value, color]) => (
                 <Box key={label} sx={{minWidth: 0}}>
-                  <Typography sx={{fontSize: 10, fontWeight: 600, color: '#a1a1aa', textTransform: 'uppercase', letterSpacing: '0.06em', mb: 0.5}}>
+                  <Typography sx={{fontSize: 10, fontWeight: 600, color: materialColors.muted, textTransform: 'uppercase', letterSpacing: '0.06em', mb: 0.5}}>
                     {label}
                   </Typography>
                   <Typography sx={{fontSize: 19, fontWeight: 700, color, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere'}}>

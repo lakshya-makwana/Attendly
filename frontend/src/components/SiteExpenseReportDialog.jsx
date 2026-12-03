@@ -168,11 +168,11 @@ export default function SiteExpenseReportDialog({
       <DialogContent sx={{p: 2.5, overflowY: 'auto', overscrollBehavior: 'contain'}}>
         <Stack spacing={2.25}>
           {/* Section B — Financial summary */}
-          <Box sx={{bgcolor: materialColors.dark, color: '#ffffff', borderRadius: '16px', p: 2.25}}>
-            <Typography sx={{fontSize: 11, fontWeight: 600, color: '#a1a1aa', textTransform: 'uppercase', letterSpacing: '0.06em'}}>
+          <Box sx={{bgcolor: '#ffffff', color: materialColors.ink, border: `1px solid ${materialColors.line}`, borderRadius: '16px', p: 2.25}}>
+            <Typography sx={{fontSize: 11, fontWeight: 600, color: materialColors.muted, textTransform: 'uppercase', letterSpacing: '0.06em'}}>
               Total site cost
             </Typography>
-            <Typography sx={{color: '#ffffff', fontSize: {xs: 26, sm: 28}, fontWeight: 800, letterSpacing: '-0.03em', mt: 0.5, fontVariantNumeric: 'tabular-nums'}}>
+            <Typography sx={{color: materialColors.ink, fontSize: {xs: 26, sm: 28}, fontWeight: 800, letterSpacing: '-0.03em', mt: 0.5, fontVariantNumeric: 'tabular-nums'}}>
               {inr(report.totalSiteCost)}
             </Typography>
             <Box
@@ -182,18 +182,18 @@ export default function SiteExpenseReportDialog({
                 gap: 2,
                 mt: 1.75,
                 pt: 1.5,
-                borderTop: '1px solid rgba(255,255,255,0.14)',
+                borderTop: `1px solid ${materialColors.line}`,
               }}
             >
               <Box>
-                <Typography sx={{fontSize: 11, color: '#a1a1aa'}}>Labour expenses</Typography>
-                <Typography sx={{color: '#ffffff', fontSize: 15, fontWeight: 700, mt: 0.25, fontVariantNumeric: 'tabular-nums'}}>
+                <Typography sx={{fontSize: 11, color: materialColors.muted}}>Labour expenses</Typography>
+                <Typography sx={{color: materialColors.ink, fontSize: 15, fontWeight: 700, mt: 0.25, fontVariantNumeric: 'tabular-nums'}}>
                   {inr(report.labourExpense)}
                 </Typography>
               </Box>
               <Box>
-                <Typography sx={{fontSize: 11, color: '#a1a1aa'}}>Material expenses</Typography>
-                <Typography sx={{color: '#ffffff', fontSize: 15, fontWeight: 700, mt: 0.25, fontVariantNumeric: 'tabular-nums'}}>
+                <Typography sx={{fontSize: 11, color: materialColors.muted}}>Material expenses</Typography>
+                <Typography sx={{color: materialColors.ink, fontSize: 15, fontWeight: 700, mt: 0.25, fontVariantNumeric: 'tabular-nums'}}>
                   {inr(report.materialExpense)}
                 </Typography>
               </Box>

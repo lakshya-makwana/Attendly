@@ -188,10 +188,19 @@ export default function MaterialSurface({children, ...props}) {
 
 export function MaterialTotals({total, paid, pending, label = 'Total purchases', children}) {
   return (
-    <Box sx={{bgcolor: materialColors.dark, color: '#ffffff', borderRadius: '20px', p: 2.5}}>
-      <Typography sx={{color: '#a1a1aa', fontSize: 12, fontWeight: 500, mb: 0.75}}>{label}</Typography>
+    <Box
+      sx={{
+        bgcolor: '#ffffff',
+        color: materialColors.ink,
+        border: `1px solid ${materialColors.line}`,
+        borderRadius: '20px',
+        p: 2.5,
+      }}
+    >
+      <Typography sx={{color: materialColors.muted, fontSize: 12, fontWeight: 600, mb: 0.75}}>{label}</Typography>
       <Typography
         sx={{
+          color: materialColors.ink,
           fontSize: {xs: 28, sm: 30},
           fontWeight: 800,
           letterSpacing: '-0.03em',
@@ -204,15 +213,15 @@ export function MaterialTotals({total, paid, pending, label = 'Total purchases',
       {paid != null && (
         <Box sx={{mt: 2.25}}>
           {[
-            ['Paid', paid, materialColors.paidBright, '#d4d4d8'],
-            ['Pending', pending, materialColors.pendingBright, materialColors.pendingBright],
-          ].map(([name, amount, barColor, textColor]) => (
+            ['Paid', paid, materialColors.paid, materialColors.paid],
+            ['Pending', pending, Number(pending) > 0 ? materialColors.pending : materialColors.muted, Number(pending) > 0 ? materialColors.pending : materialColors.muted],
+          ].map(([name, amount, barColor, valueColor]) => (
             <Box key={name} sx={{mt: 1.5}}>
-              <Box sx={{display: 'flex', justifyContent: 'space-between', mb: 0.7, fontSize: 12, color: textColor}}>
-                <span>{name}</span>
-                <Box component="strong" sx={{fontVariantNumeric: 'tabular-nums', fontWeight: 700}}>{inr(amount)}</Box>
+              <Box sx={{display: 'flex', justifyContent: 'space-between', mb: 0.7, fontSize: 12}}>
+                <span style={{color: materialColors.muted, fontWeight: 500}}>{name}</span>
+                <Box component="strong" sx={{color: valueColor, fontVariantNumeric: 'tabular-nums', fontWeight: 700}}>{inr(amount)}</Box>
               </Box>
-              <Box sx={{height: 5, bgcolor: 'rgba(255,255,255,0.12)', borderRadius: 8, overflow: 'hidden'}}>
+              <Box sx={{height: 5, bgcolor: '#e4e4e7', borderRadius: 8, overflow: 'hidden'}}>
                 <Box
                   sx={{
                     height: '100%',

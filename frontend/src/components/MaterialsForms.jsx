@@ -419,14 +419,14 @@ export function PurchaseForm({sites, vendors, categories, onClose, onSaved, onRe
 
         {Number(form.initial_payment) > 0 && <Choice label="Payment method" {...field('method')} rows={methods} />}
 
-        <Box sx={{bgcolor: materialColors.dark, color: '#ffffff', p: 2.25, borderRadius: '14px'}} aria-live="polite">
-          <Box sx={{display: 'flex', justifyContent: 'space-between', pb: 1.5, borderBottom: '1px solid rgba(255,255,255,0.14)'}}>
-            <Typography sx={{fontSize: 14, color: '#d4d4d8'}}>Total cost</Typography>
-            <Typography sx={{fontSize: 17, fontWeight: 700, fontVariantNumeric: 'tabular-nums'}}>{inr(preview?.total)}</Typography>
+        <Box sx={{bgcolor: '#ffffff', color: materialColors.ink, border: `1px solid ${materialColors.line}`, p: 2.25, borderRadius: '14px'}} aria-live="polite">
+          <Box sx={{display: 'flex', justifyContent: 'space-between', pb: 1.5, borderBottom: `1px solid ${materialColors.line}`}}>
+            <Typography sx={{fontSize: 14, color: materialColors.muted}}>Total cost</Typography>
+            <Typography sx={{fontSize: 17, fontWeight: 700, color: materialColors.ink, fontVariantNumeric: 'tabular-nums'}}>{inr(preview?.total)}</Typography>
           </Box>
-          <Box sx={{display: 'flex', justifyContent: 'space-between', pt: 1.5, color: materialColors.pendingBright}}>
-            <Typography sx={{fontSize: 14}}>Pending</Typography>
-            <Typography sx={{fontSize: 16, fontWeight: 700, fontVariantNumeric: 'tabular-nums'}}>{inr(preview?.pending)}</Typography>
+          <Box sx={{display: 'flex', justifyContent: 'space-between', pt: 1.5}}>
+            <Typography sx={{fontSize: 14, color: materialColors.muted}}>Pending</Typography>
+            <Typography sx={{fontSize: 16, fontWeight: 700, color: Number(preview?.pending || 0) > 0 ? materialColors.pending : materialColors.paid, fontVariantNumeric: 'tabular-nums'}}>{inr(preview?.pending)}</Typography>
           </Box>
           {previewError && <Typography color="error" sx={{mt: 1, fontSize: 12}}>{previewError}</Typography>}
         </Box>

@@ -219,15 +219,15 @@ export default function MaterialPaymentForm({vendorId, vendor, sites, onClose, o
               </Box>
             ))}
           </Box>
-          <Box sx={{bgcolor: materialColors.dark, color: '#ffffff', borderRadius: '14px', p: 2.25}}>
-            <Box sx={{display: 'flex', justifyContent: 'space-between', pb: 1.5, borderBottom: '1px solid rgba(255,255,255,0.14)'}}>
-              <Typography sx={{fontSize: 14, color: '#d4d4d8'}}>Payment total</Typography>
-              <Typography sx={{fontSize: 17, fontWeight: 700, fontVariantNumeric: 'tabular-nums'}}>{inr(preview.total)}</Typography>
+          <Box sx={{bgcolor: '#ffffff', color: materialColors.ink, border: `1px solid ${materialColors.line}`, borderRadius: '14px', p: 2.25}}>
+            <Box sx={{display: 'flex', justifyContent: 'space-between', pb: 1.5, borderBottom: `1px solid ${materialColors.line}`}}>
+              <Typography sx={{fontSize: 14, color: materialColors.muted}}>Payment total</Typography>
+              <Typography sx={{fontSize: 17, fontWeight: 700, color: materialColors.ink, fontVariantNumeric: 'tabular-nums'}}>{inr(preview.total)}</Typography>
             </Box>
             {vendor && (
-              <Box sx={{display: 'flex', justifyContent: 'space-between', pt: 1.5, color: materialColors.pendingBright}}>
-                <Typography sx={{fontSize: 14}}>Remaining due</Typography>
-                <Typography sx={{fontSize: 16, fontWeight: 700, fontVariantNumeric: 'tabular-nums'}}>
+              <Box sx={{display: 'flex', justifyContent: 'space-between', pt: 1.5}}>
+                <Typography sx={{fontSize: 14, color: materialColors.muted}}>Remaining due</Typography>
+                <Typography sx={{fontSize: 16, fontWeight: 700, color: Number(vendor.summary.outstanding) - Number(preview.total) > 0 ? materialColors.pending : materialColors.paid, fontVariantNumeric: 'tabular-nums'}}>
                   {inr(Number(vendor.summary.outstanding) - Number(preview.total))}
                 </Typography>
               </Box>

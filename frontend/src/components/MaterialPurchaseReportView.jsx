@@ -31,12 +31,12 @@ export default function MaterialPurchaseReportView({data, busy, onExportPdf, onE
 
   return (
     <Stack spacing={2.25}>
-      {/* Compact Monochrome Summary Card */}
-      <Box sx={{bgcolor: materialColors.dark, color: '#ffffff', borderRadius: '20px', p: 2.5}}>
-        <Typography sx={{fontSize: 12, color: '#a1a1aa', fontWeight: 500}}>
+      {/* Compact White Summary Card */}
+      <Box sx={{bgcolor: '#ffffff', color: materialColors.ink, border: `1px solid ${materialColors.line}`, borderRadius: '20px', p: 2.5}}>
+        <Typography sx={{fontSize: 12, color: materialColors.muted, fontWeight: 600}}>
           Total purchases · {report.siteName} · {report.vendorName}
         </Typography>
-        <Typography sx={{fontSize: {xs: 28, sm: 30}, fontWeight: 800, letterSpacing: '-0.03em', mt: 0.5, fontVariantNumeric: 'tabular-nums'}}>
+        <Typography sx={{color: materialColors.ink, fontSize: {xs: 28, sm: 30}, fontWeight: 800, letterSpacing: '-0.03em', mt: 0.5, fontVariantNumeric: 'tabular-nums'}}>
           {inr(report.totalPurchases)}
         </Typography>
         <Box
@@ -46,22 +46,22 @@ export default function MaterialPurchaseReportView({data, busy, onExportPdf, onE
             gap: 2,
             mt: 2,
             pt: 1.75,
-            borderTop: '1px solid rgba(255,255,255,0.14)',
+            borderTop: `1px solid ${materialColors.line}`,
           }}
         >
           <Box>
-            <Typography sx={{fontSize: 11, color: '#a1a1aa'}}>Paid against these purchases</Typography>
-            <Typography sx={{fontSize: 16, fontWeight: 700, color: '#ffffff', mt: 0.25, fontVariantNumeric: 'tabular-nums'}}>
+            <Typography sx={{fontSize: 11, color: materialColors.muted}}>Paid against these purchases</Typography>
+            <Typography sx={{fontSize: 16, fontWeight: 700, color: materialColors.paid, mt: 0.25, fontVariantNumeric: 'tabular-nums'}}>
               {inr(report.paid)}
             </Typography>
           </Box>
           <Box>
-            <Typography sx={{fontSize: 11, color: '#a1a1aa'}}>Pending on these purchases</Typography>
+            <Typography sx={{fontSize: 11, color: materialColors.muted}}>Pending on these purchases</Typography>
             <Typography
               sx={{
                 fontSize: 16,
                 fontWeight: 700,
-                color: report.pending > 0 ? materialColors.pendingBright : '#d4d4d8',
+                color: report.pending > 0 ? materialColors.pending : materialColors.muted,
                 mt: 0.25,
                 fontVariantNumeric: 'tabular-nums',
               }}

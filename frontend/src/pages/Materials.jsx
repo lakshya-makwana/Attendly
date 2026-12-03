@@ -306,7 +306,7 @@ export default function Materials() {
           </Box>
           <Button fullWidth variant="outlined" onClick={() => setModal('vendor')}>+ Add vendor</Button>
           <MaterialTotals label="Total outstanding" total={loading ? undefined : directory?.current_outstanding}>
-            <Typography sx={{color: '#a1a1aa', fontSize: 12, mt: 1.5}}>
+            <Typography sx={{color: materialColors.muted, fontSize: 12, mt: 1.5}}>
               Across {plural(directory?.total || 0, 'vendor')} · All history
             </Typography>
           </MaterialTotals>
