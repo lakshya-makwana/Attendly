@@ -1,12 +1,17 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {useNavigate, useLocation, useSearchParams} from 'react-router-dom';
-import {Alert, Box, Button, Card, CircularProgress, Stack, Typography} from '@mui/material';
+import {Alert, Box, Button, CircularProgress, Typography} from '@mui/material';
 import MaterialSurface from '../components/MaterialSurface';
+import MaterialPurchaseReportView from '../components/MaterialPurchaseReportView';
+import VendorLedgerView from '../components/VendorLedgerView';
 import api from '../api/client';
 import {Choice, Field} from '../components/MaterialsForms';
-import {errorMessage, indianBusinessDate, inr, materialColors} from '../utils/materials';
-import {ledgerMaterials, materialReportSections} from '../utils/materialReportData';
-import {generateMaterialsDocumentHtml, openPrintableDocument} from '../utils/printableDocument';
+import {errorMessage, indianBusinessDate, materialColors} from '../utils/materials';
+import {
+  generateMaterialPurchaseReportHtml,
+  generateVendorLedgerHtml,
+  openPrintableDocument,
+} from '../utils/printableDocument';
 import {formatDateIndian} from '../utils/dateUtils';
 
 export default function MaterialReport() {
@@ -25,7 +30,12 @@ export default function MaterialReport() {
   const ym = (params.get('period') || indianBusinessDate().slice(0, 7)).split('-').map(Number);
   const start = params.get('start') || `${ym[0]}-${String(ym[1]).padStart(2, '0')}-01`;
   const end = params.get('end') || `${ym[0]}-${String(ym[1]).padStart(2, '0')}-${new Date(ym[0], ym[1], 0).getDate()}`;
-  const query = JSON.stringify({start, end, site_id: params.get('site_id') || undefined, vendor_id: params.get('vendor_id') || undefined});
+  const query = JSON.stringify({
+    start,
+    end,
+    site_id: params.get('site_id') || undefined,
+    vendor_id: params.get('vendor_id') || undefined,
+  });
 
   const load = useCallback(async () => {
     const version = ++requestVersion.current;
@@ -80,11 +90,11 @@ export default function MaterialReport() {
     setParams(p);
   };
 
-  const title = data?.vendor ? 'Vendor statement' : data?.site ? 'Site expense report' : 'Material purchase report';
-  const sections = data ? materialReportSections(data) : [];
+  const isVendorLedger = Boolean(data?.vendor || params.get('vendor_id'));
+  const title = isVendorLedger ? 'Vendor Ledger' : 'Material Purchase Report';
 
   const exportFile = async format => {
-    if (busy) return;
+    if (busy || !data) return;
     setBusy(true);
     setError('');
     try {
@@ -98,17 +108,17 @@ export default function MaterialReport() {
   };
 
   const print = async () => {
-    if (busy) return;
+    if (busy || !data) return;
     setBusy(true);
     try {
+      const html = data.vendor ? generateVendorLedgerHtml(data) : generateMaterialPurchaseReportHtml(data);
+      const docTitle = data.vendor
+        ? `Vendor Ledger — ${data.vendor.name} (${formatDateIndian(start)}–${formatDateIndian(end)})`
+        : `Material Purchase Report (${formatDateIndian(start)}–${formatDateIndian(end)})`;
       const result = await openPrintableDocument({
-        title,
-        filename: 'Materials_Report.html',
-        contentHtml: generateMaterialsDocumentHtml({
-          title,
-          subtitle: `${formatDateIndian(start)} to ${formatDateIndian(end)} · All amounts INR`,
-          sections,
-        }),
+        title: docTitle,
+        filename: data.vendor ? `Vendor_Ledger_${data.vendor.name.replace(/\s+/g, '_')}.html` : 'Material_Purchase_Report.html',
+        contentHtml: html,
       });
       if (!result.success) setError('Unable to open the printable document. Please allow the report window.');
     } finally {
@@ -116,25 +126,35 @@ export default function MaterialReport() {
     }
   };
 
+  const backTarget = location.state?.returnTo?.startsWith('/materials') ? location.state.returnTo : '/materials';
+
   return (
     <MaterialSurface>
       <Button
         variant="text"
         sx={{alignSelf: 'start', color: '#52525b', px: 1, ml: -1, minHeight: 36}}
-        onClick={() => navigate(location.state?.returnTo?.startsWith('/materials') ? location.state.returnTo : '/materials')}
+        onClick={() => navigate(backTarget)}
       >
-        ← Materials
+        ← {backTarget.includes('/vendors/') ? 'Vendor' : 'Materials'}
       </Button>
 
       <Typography variant="h5">{title}</Typography>
 
+      {/* Report-only filters with explicit "All sites" and "All vendors" defaults */}
       <Box sx={{display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5}}>
         <Field type="date" label="From date" value={start} onChange={v => filter('start', v)} slotProps={{inputLabel: {shrink: true}}} />
         <Field type="date" label="To date" value={end} onChange={v => filter('end', v)} slotProps={{inputLabel: {shrink: true}}} />
       </Box>
 
       <Box sx={{display: 'grid', gridTemplateColumns: {xs: '1fr', sm: '1fr 1fr'}, gap: 1.5}}>
-        <Choice label="Site" all="All sites" rows={sites} value={params.get('site_id') || ''} onChange={v => filter('site_id', v)} />
+        <Choice
+          label="Site"
+          all="All sites"
+          rows={sites}
+          value={params.get('site_id') || ''}
+          onChange={v => filter('site_id', v)}
+          slotProps={{select: {displayEmpty: true}}}
+        />
         <Choice
           label="Vendor"
           all="All vendors"
@@ -142,6 +162,7 @@ export default function MaterialReport() {
           value={params.get('vendor_id') || ''}
           onChange={v => filter('vendor_id', v)}
           onLoadMore={moreVendors}
+          slotProps={{select: {displayEmpty: true}}}
         />
       </Box>
 
@@ -152,67 +173,23 @@ export default function MaterialReport() {
           <CircularProgress size={24} sx={{color: materialColors.ink}} />
         </Box>
       ) : data && (
-        <>
-          <Card sx={{p: 2}}>
-            <Stack spacing={1}>
-              {sections[0].rows.map(([label, value]) => (
-                <Box key={label} sx={{display: 'flex', justifyContent: 'space-between', gap: 2}}>
-                  <Typography variant="body2" sx={{color: materialColors.muted}}>{label}</Typography>
-                  <Typography
-                    sx={{
-                      fontSize: 13.5,
-                      fontWeight: 600,
-                      color: materialColors.ink,
-                      whiteSpace: typeof value === 'number' ? 'nowrap' : 'normal',
-                      flexShrink: typeof value === 'number' ? 0 : 1,
-                      overflowWrap: typeof value === 'number' ? 'normal' : 'anywhere',
-                      textAlign: 'right',
-                      fontVariantNumeric: 'tabular-nums',
-                    }}
-                  >
-                    {typeof value === 'number' ? inr(value) : value}
-                  </Typography>
-                </Box>
-              ))}
-            </Stack>
-          </Card>
-
-          <Alert severity="info">
-            Category breakdowns show item costs. Invoice transport, other charges and discounts are included in vendor totals and total material expenses.
-          </Alert>
-
-          <Box sx={{display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 1}}>
-            <Button variant="contained" disabled={busy} onClick={() => exportFile('pdf')}>PDF</Button>
-            <Button variant="outlined" disabled={busy} onClick={() => exportFile('excel')}>Excel</Button>
-            <Button variant="outlined" disabled={busy} onClick={print}>Print</Button>
-          </Box>
-
-          <Typography variant="h6">Dated ledger</Typography>
-          {!data.events.length && (
-            <Typography variant="body2" sx={{color: materialColors.muted}}>No transactions in this date range.</Typography>
-          )}
-          <Stack spacing={1.25}>
-            {data.events.map((e, index) => {
-              const materials = ledgerMaterials(data, e);
-              return (
-                <Card key={index} sx={{p: 1.75}}>
-                  <Typography fontWeight={700} fontSize={14}>{e.kind} #{e.id}</Typography>
-                  {materials && <Typography sx={{fontSize: 13, mt: 0.3, color: materialColors.ink}}>{materials}</Typography>}
-                  <Typography variant="body2" sx={{color: materialColors.muted, mt: 0.3}}>
-                    {formatDateIndian(e.date)} · {e.site} · {e.vendor}
-                  </Typography>
-                  <Typography sx={{fontSize: 13, mt: 0.5, fontVariantNumeric: 'tabular-nums'}}>
-                    Debit {inr(e.debit)} · Credit {inr(e.credit)}
-                  </Typography>
-                  <Typography sx={{fontSize: 13, fontWeight: 600, fontVariantNumeric: 'tabular-nums'}}>
-                    Outstanding at day end {inr(e.balance)}
-                  </Typography>
-                  {e.reason && <Typography variant="body2" sx={{color: materialColors.muted, mt: 0.3}}>{e.reason}</Typography>}
-                </Card>
-              );
-            })}
-          </Stack>
-        </>
+        data.vendor ? (
+          <VendorLedgerView
+            data={data}
+            busy={busy}
+            onExportPdf={() => exportFile('pdf')}
+            onExportExcel={() => exportFile('excel')}
+            onPrint={print}
+          />
+        ) : (
+          <MaterialPurchaseReportView
+            data={data}
+            busy={busy}
+            onExportPdf={() => exportFile('pdf')}
+            onExportExcel={() => exportFile('excel')}
+            onPrint={print}
+          />
+        )
       )}
     </MaterialSurface>
   );

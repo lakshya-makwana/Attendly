@@ -199,7 +199,7 @@ export default function Materials() {
   };
 
   const pagination = (total) => (
-    <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1.5}>
+    <Stack direction="row" gap={1.5} sx={{justifyContent: 'space-between', alignItems: 'center'}}>
       <Button
         variant="outlined"
         size="small"

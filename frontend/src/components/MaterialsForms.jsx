@@ -49,9 +49,16 @@ export const Field = ({label, value, onChange, required, slotProps = {}, ...prop
   </Box>
 );
 
-export const Choice = ({label, value, onChange, rows, all, onLoadMore, ...props}) => (
+export const Choice = ({label, value, onChange, rows, all, onLoadMore, slotProps = {}, ...props}) => (
   <>
-    <Field select label={label} value={value} onChange={onChange} {...props}>
+    <Field
+      select
+      label={label}
+      value={value}
+      onChange={onChange}
+      slotProps={{...slotProps, ...(all ? {select: {displayEmpty: true, ...slotProps.select}} : {})}}
+      {...props}
+    >
       {all && <MenuItem value="">{all}</MenuItem>}
       {rows.map(r => <MenuItem key={r.id ?? r} value={r.id ?? r}>{r.name ?? r}</MenuItem>)}
     </Field>

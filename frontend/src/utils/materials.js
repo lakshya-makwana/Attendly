@@ -14,7 +14,27 @@ export const purchasePreview = form => {
   const total = subtotal + cents(form.transport) + cents(form.other) - cents(form.discount);
   return { items: items.map(decimalMoney), subtotal: decimalMoney(subtotal), total: decimalMoney(total), pending: decimalMoney(total - cents(form.initial_payment)) };
 };
-export const inr = value => '₹' + Number(value || 0).toLocaleString('en-IN', {minimumFractionDigits:2,maximumFractionDigits:2});
+
+// Display whole-rupee amounts without trailing ".00"; retain paise when non-zero.
+export const inr = (value, maxDecimals = 2) => {
+  const num = Number(value || 0);
+  const factor = 10 ** maxDecimals;
+  const rounded = Math.round(num * factor) / factor;
+  const isWhole = Math.abs(rounded - Math.trunc(rounded)) < 1e-9;
+  return '₹' + rounded.toLocaleString('en-IN', {
+    minimumFractionDigits: isWhole ? 0 : 2,
+    maximumFractionDigits: maxDecimals,
+  });
+};
+
+// jsPDF built-in fonts do not include the Unicode Rupee symbol; use "Rs. " for binary PDFs.
+export const pdfRs = (value, maxDecimals = 2) => inr(value, maxDecimals).replace('₹', 'Rs. ');
+
+export const qty = value => {
+  const num = Number(value || 0);
+  return num.toLocaleString('en-IN', {maximumFractionDigits: 4});
+};
+
 export const indianBusinessDate = (now = new Date()) => {
   const parts = new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now);
   const p = Object.fromEntries(parts.map(i => [i.type,i.value]));

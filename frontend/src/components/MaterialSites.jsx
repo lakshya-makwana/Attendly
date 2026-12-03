@@ -211,7 +211,7 @@ function SiteLedger({site, onClose}) {
           )}
           {!loading && !rows.length && <Typography variant="body2">No material purchases yet.</Typography>}
           {total > 30 && (
-            <Stack direction="row" justifyContent="space-between">
+            <Stack direction="row" sx={{justifyContent: 'space-between'}}>
               <Button variant="outlined" size="small" disabled={!offset} onClick={() => setOffset(n => Math.max(0, n - 30))}>Previous</Button>
               <Button variant="outlined" size="small" disabled={offset + 30 >= total} onClick={() => setOffset(n => n + 30)}>Next</Button>
             </Stack>

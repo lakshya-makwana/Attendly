@@ -17,6 +17,20 @@
 import * as XLSX from 'xlsx';
 import { formatIndianDateTime } from './pdfExport.js';
 import { toPayrollReportData } from './payrollReportData.js';
+import { buildSiteExpenseReportData, safeExcelText } from './materialReportData.js';
+import { formatDateIndian } from './dateUtils.js';
+
+const sanitizeSheet = (aoa, cols) => {
+  const safeAoa = aoa.map((row) =>
+    row.map((val) => (typeof val === 'number' ? val : safeExcelText(val ?? '')))
+  );
+  const ws = XLSX.utils.aoa_to_sheet(safeAoa);
+  ws['!cols'] = cols;
+  Object.entries(ws).forEach(([key, cell]) => {
+    if (!key.startsWith('!') && cell.f) delete cell.f;
+  });
+  return ws;
+};
 
 /**
  * Dispatches a generated Excel Blob via iOS Web Share or direct browser download.
@@ -155,70 +169,154 @@ export const exportSalarySlipExcel = async ({
 };
 
 /**
- * 2. Export Site Labour Report as .xlsx
+ * 2. Export Combined Site Expense Report as .xlsx
  */
 export const exportSiteReportExcel = async ({
   site,
   monthName,
-  year
+  year,
+  materialReport = null,
+  periodLabel = ''
 }) => {
   const wb = XLSX.utils.book_new();
-
-  const siteName = site?.site_name || 'Site';
-  const workerCount = site?.unique_worker_count || (site?.workers ? site.workers.length : 0);
-  const totalUnits = parseFloat(site?.total_work_units || 0);
-  const totalCost = parseFloat(site?.total_labour_expense || 0);
-  const workers = site?.workers || [];
+  const report = buildSiteExpenseReportData({ site, materialReport, monthName, year, periodLabel });
   const generatedDate = formatIndianDateTime();
 
-  const sheetData = [
-    ['Attendly — Site Labour Report'],
-    ['Site Name', siteName],
-    ['Billing Month', `${monthName} ${year}`],
+  // Sheet 1: Summary
+  const summaryRows = [
+    ['Attendly — Site Expense Report'],
+    ['Site Name', report.siteName],
+    ...(report.address ? [['Site Address', report.address]] : []),
+    ['Reporting Period', report.period],
     ['Generated On', generatedDate],
-    ['Total Workers Deployed', workerCount],
-    ['Total Work Units', totalUnits],
-    ['Total Labour Expense (INR)', totalCost],
     [],
-    ['WORKER DEPLOYMENT BREAKDOWN'],
-    ['S.No', 'Worker Name', 'Work Units', 'Daily Wage (INR)', 'Total Cost (INR)']
+    ['SITE COST SUMMARY (INR)'],
+    ['Labour Expenses (INR)', report.labourExpense],
+    ['Material Expenses (INR)', report.materialExpense],
+    ['Total Site Cost (INR)', report.totalSiteCost],
+    [],
+    ['WORKFORCE & VENDOR DUES'],
+    ['Total Workers Deployed', report.workerCount],
+    ['Total Work Units', report.totalUnits],
+    ['Vendor Payments Made in Period (INR)', report.materialPayments],
+    ['Current Unpaid Vendor Dues — All History (INR)', report.currentVendorDues],
   ];
+  XLSX.utils.book_append_sheet(wb, sanitizeSheet(summaryRows, [{ wch: 44 }, { wch: 24 }]), 'Summary');
 
-  if (workers.length > 0) {
-    workers.forEach((w, idx) => {
-      sheetData.push([
+  // Sheet 2: Labour Expenses
+  const labourRows = [
+    ['Attendly — Site Labour Expenses'],
+    ['Site', report.siteName],
+    ['Period', report.period],
+    [],
+    ['S.No', 'Worker Name', 'Work Units', 'Wage Rate / Breakdown (INR)', 'Total Cost (INR)']
+  ];
+  if (report.workers.length > 0) {
+    report.workers.forEach((w, idx) => {
+      const hasMulti = w.wage_breakdown && w.wage_breakdown.length > 1;
+      const rateCell = hasMulti
+        ? w.wage_breakdown.map((b) => `${parseFloat(b.work_units).toFixed(1)} @ ${parseFloat(b.rate)}`).join('; ')
+        : parseFloat(w.daily_wage || 0);
+      labourRows.push([
         idx + 1,
         w.worker_name,
         parseFloat(w.work_units || 0),
-        parseFloat(w.daily_wage || 0),
+        rateCell,
         parseFloat(w.labour_expense || 0)
       ]);
     });
   } else {
-    sheetData.push(['-', 'No workers logged attendance', 0, 0, 0]);
+    labourRows.push(['-', 'No workers logged attendance', 0, 0, 0]);
   }
-
-  // Add summary totals row
-  sheetData.push(
-    [],
-    ['Total', '', totalUnits, '', totalCost]
+  labourRows.push([], ['Total', '', report.totalUnits, '', report.labourExpense]);
+  XLSX.utils.book_append_sheet(
+    wb,
+    sanitizeSheet(labourRows, [{ wch: 8 }, { wch: 28 }, { wch: 14 }, { wch: 30 }, { wch: 20 }]),
+    'Labour Expenses'
   );
 
-  const ws = XLSX.utils.aoa_to_sheet(sheetData);
-
-  ws['!cols'] = [
-    { wch: 8 },  // S.No
-    { wch: 30 }, // Worker Name
-    { wch: 16 }, // Work Units
-    { wch: 20 }, // Daily Wage
-    { wch: 22 }  // Total Cost
+  // Sheet 3: Material Expenses
+  const matRows = [
+    ['Attendly — Site Material Expenses'],
+    ['Site', report.siteName],
+    ['Period', report.period],
+    [],
+    ['MATERIAL SUMMARY BY UNIT'],
+    ['Material', 'Quantity', 'Unit', 'Amount (INR)']
   ];
+  if (report.materialSummary.length > 0) {
+    report.materialSummary.forEach((m) => {
+      matRows.push([m.category_name, m.quantity, m.unit, m.amount]);
+    });
+  } else {
+    matRows.push(['No materials purchased in this period', 0, '', 0]);
+  }
+  if (report.charges.transport > 0 || report.charges.other > 0 || report.charges.discount > 0 || report.charges.priorCancellationsTotal !== 0) {
+    matRows.push(['Items Subtotal', '', '', report.itemsSubtotal]);
+    if (report.charges.transport > 0) matRows.push(['Transport Charges', '', '', report.charges.transport]);
+    if (report.charges.other > 0) matRows.push(['Other Charges', '', '', report.charges.other]);
+    if (report.charges.discount > 0) matRows.push(['Discount', '', '', -report.charges.discount]);
+    if (report.charges.priorCancellationsTotal !== 0) matRows.push(['Prior Purchase Cancellations', '', '', report.charges.priorCancellationsTotal]);
+  }
+  matRows.push(['Total Material Expenses', '', '', report.materialExpense]);
 
-  XLSX.utils.book_append_sheet(wb, ws, 'Labour Report');
+  if (report.activePurchases.length > 0) {
+    matRows.push(
+      [],
+      ['PURCHASE DETAILS (invoice totals counted once per invoice)'],
+      ['Date', 'Invoice', 'Vendor', 'Material', 'Quantity', 'Unit', 'Rate (INR)', 'Item Cost (INR)', 'Transport (INR)', 'Other (INR)', 'Discount (INR)', 'Purchase Total (INR)', 'Paid (INR)', 'Pending (INR)']
+    );
+    report.activePurchases.forEach((p) => {
+      (p.items || []).forEach((item, idx) => {
+        matRows.push([
+          formatDateIndian(p.date),
+          p.invoice || '',
+          p.vendor,
+          item.category_name,
+          Number(item.quantity),
+          item.unit,
+          Number(item.rate),
+          Number(item.cost),
+          ...(idx === 0
+            ? [Number(p.transport || 0), Number(p.other || 0), Number(p.discount || 0), Number(p.total || 0), Number(p.paid || 0), Number(p.pending || 0)]
+            : ['', '', '', '', '', ''])
+        ]);
+      });
+    });
+  }
+  XLSX.utils.book_append_sheet(
+    wb,
+    sanitizeSheet(matRows, [
+      { wch: 14 }, { wch: 14 }, { wch: 24 }, { wch: 20 }, { wch: 12 }, { wch: 12 }, { wch: 14 },
+      { wch: 16 }, { wch: 14 }, { wch: 12 }, { wch: 12 }, { wch: 18 }, { wch: 14 }, { wch: 14 }
+    ]),
+    'Material Expenses'
+  );
 
-  const safeSiteName = siteName.replace(/\s+/g, '_');
-  const filename = `Site_Report_${safeSiteName}_${monthName}_${year}.xlsx`;
-  return deliverExcel({ workbook: wb, filename, title: `Site Labour Report — ${siteName}` });
+  // Sheet 4: Vendor Breakdown (when vendors exist)
+  if (report.vendors.length > 0) {
+    const vendorRows = [
+      ['Attendly — Site Vendor Breakdown'],
+      ['Site', report.siteName],
+      ['Period', report.period],
+      [],
+      ['Vendor', 'Period Expenses (INR)', 'Paid Against Period Purchases (INR)', 'Pending on Period Purchases (INR)', 'All-History Vendor Dues (INR)']
+    ];
+    report.vendors.forEach((v) => {
+      vendorRows.push([v.vendor_name, v.material_expenses, v.paid, v.pending, v.current_vendor_dues]);
+    });
+    XLSX.utils.book_append_sheet(
+      wb,
+      sanitizeSheet(vendorRows, [{ wch: 28 }, { wch: 22 }, { wch: 28 }, { wch: 28 }, { wch: 26 }]),
+      'Vendor Breakdown'
+    );
+  }
+
+  const safeSiteName = report.siteName.replace(/\s+/g, '_');
+  const filename = report.start && report.end
+    ? `Site_Expense_Report_${safeSiteName}_${report.start}_${report.end}.xlsx`
+    : `Site_Report_${safeSiteName}_${monthName}_${year}.xlsx`;
+  return deliverExcel({ workbook: wb, filename, title: `Site Expense Report — ${report.siteName}` });
 };
 
 /**

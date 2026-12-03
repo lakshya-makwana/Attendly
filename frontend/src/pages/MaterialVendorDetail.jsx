@@ -127,7 +127,7 @@ function SiteHistory({vendorId, section, filters, onOpening}) {
         </Typography>
       )}
       {(offset > 0 || more) && (
-        <Stack direction="row" justifyContent="space-between" sx={{pt: 1.5}}>
+        <Stack direction="row" sx={{pt: 1.5, justifyContent: 'space-between'}}>
           <Button variant="outlined" size="small" disabled={!offset || loading} onClick={() => setOffset(n => Math.max(0, n - 30))}>
             Previous
           </Button>
@@ -350,8 +350,12 @@ export default function MaterialVendorDetail() {
               ))}
           </Stack>
 
-          <Button variant="outlined" fullWidth onClick={() => navigate(`/materials/report?vendor_id=${id}&${query}`)}>
-            Export vendor statement
+          <Button
+            variant="outlined"
+            fullWidth
+            onClick={() => navigate(`/materials/report?vendor_id=${id}&${query}`, {state: {returnTo: location.pathname + location.search}})}
+          >
+            View Vendor Ledger
           </Button>
 
           <Typography variant="h6">Payment history</Typography>
@@ -399,7 +403,7 @@ export default function MaterialVendorDetail() {
           </Stack>
 
           {!!payments?.total && (
-            <Stack direction="row" justifyContent="space-between">
+            <Stack direction="row" sx={{justifyContent: 'space-between'}}>
               <Button variant="outlined" size="small" disabled={!paymentOffset} onClick={() => setPaymentOffset(n => Math.max(0, n - 30))}>
                 Previous payments
               </Button>

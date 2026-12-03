@@ -14,6 +14,9 @@
 import { formatCurrency } from './formatters.js';
 import { escapeHtml as esc } from './html.js';
 import { toPayrollReportData } from './payrollReportData.js';
+import { buildMaterialPurchaseReportData, buildSiteExpenseReportData, buildVendorLedgerData } from './materialReportData.js';
+import { inr, qty } from './materials.js';
+import { formatDateIndian } from './dateUtils.js';
 
 /*
  * Security model for printable documents. They are opened as blob: URLs, which run with the app's own
@@ -512,18 +515,19 @@ ${documentHead(`Salary Slip — ${workerName} (${monthName} ${year})`)}
 };
 
 /**
- * Generates standalone HTML for a Site Labour Report.
+ * Generates standalone HTML for a Combined Site Expense Report (or Labour-only when materialReport omitted).
  */
 export const generateSiteReportHtml = ({
   site,
   monthName,
-  year
+  year,
+  materialReport = null,
+  periodLabel = ''
 }) => {
-  const siteName = site?.site_name || 'Site';
-  const workerCount = site?.unique_worker_count || (site?.workers ? site.workers.length : 0);
-  const totalUnits = parseFloat(site?.total_work_units || 0).toFixed(1);
-  const totalCost = formatCurrency(site?.total_labour_expense);
-  const workers = site?.workers || [];
+  const report = buildSiteExpenseReportData({ site, materialReport, monthName, year, periodLabel });
+  const hasMaterials = Boolean(
+    materialReport || report.materialExpense !== 0 || report.materialSummary.length > 0 || report.vendors.length > 0
+  );
   const generatedDate = new Date().toLocaleString('en-IN', {
     day: 'numeric',
     month: 'short',
@@ -532,24 +536,116 @@ export const generateSiteReportHtml = ({
     minute: '2-digit'
   });
 
-  const workerRows = workers.length > 0
-    ? workers.map((w) => `
+  const workerRows = report.workers.length > 0
+    ? report.workers.map((w) => {
+        const hasMulti = w.wage_breakdown && w.wage_breakdown.length > 1;
+        const rateHtml = hasMulti
+          ? `<div>Multiple rates</div><div style="font-size:11px;color:#71717a;">${w.wage_breakdown.map((b) => `${parseFloat(b.work_units).toFixed(1)} @ ${inr(b.rate)}`).join(', ')}</div>`
+          : inr(w.daily_wage);
+        return `
         <tr>
           <td style="font-weight: 600;">${esc(w.worker_name)}</td>
           <td class="center" style="font-weight: 600;">${parseFloat(w.work_units || 0).toFixed(1)}</td>
-          <td class="num">${formatCurrency(w.daily_wage)}</td>
-          <td class="num" style="font-weight: 700;">${formatCurrency(w.labour_expense)}</td>
-        </tr>
-      `).join('')
+          <td class="num">${rateHtml}</td>
+          <td class="num" style="font-weight: 700;">${inr(w.labour_expense)}</td>
+        </tr>`;
+      }).join('')
     : `<tr><td colspan="4" style="text-align: center; color: #71717a; padding: 20px;">No workers logged attendance at this site.</td></tr>`;
+
+  const materialSectionHtml = hasMaterials ? `
+    <div class="section-title">Material Expenses</div>
+    ${report.materialSummary.length > 0 || report.charges.priorCancellationsTotal !== 0 ? `
+      <table>
+        <thead>
+          <tr><th>Material</th><th class="num">Quantity</th><th class="num">Amount</th></tr>
+        </thead>
+        <tbody>
+          ${report.materialSummary.map((m) => `
+            <tr>
+              <td style="font-weight: 600;">${esc(m.category_name)}</td>
+              <td class="num">${esc(qty(m.quantity))} ${esc(m.unit)}</td>
+              <td class="num" style="font-weight: 600;">${inr(m.amount)}</td>
+            </tr>
+          `).join('')}
+          ${report.charges.transport > 0 || report.charges.other > 0 || report.charges.discount > 0 || report.charges.priorCancellationsTotal !== 0 ? `
+            <tr><td>Items Subtotal</td><td></td><td class="num">${inr(report.itemsSubtotal)}</td></tr>
+            ${report.charges.transport > 0 ? `<tr><td>Transport Charges</td><td></td><td class="num">${inr(report.charges.transport)}</td></tr>` : ''}
+            ${report.charges.other > 0 ? `<tr><td>Additional Charges</td><td></td><td class="num">${inr(report.charges.other)}</td></tr>` : ''}
+            ${report.charges.discount > 0 ? `<tr><td>Discount</td><td></td><td class="num">−${inr(report.charges.discount)}</td></tr>` : ''}
+            ${report.charges.priorCancellationsTotal !== 0 ? `<tr><td>Prior Purchase Cancellations</td><td></td><td class="num">${inr(report.charges.priorCancellationsTotal)}</td></tr>` : ''}
+          ` : ''}
+          <tr style="background: #f4f4f5;"><td style="font-weight: 700;">Total Material Expenses</td><td></td><td class="num" style="font-weight: 800;">${inr(report.materialExpense)}</td></tr>
+        </tbody>
+      </table>
+    ` : `<p style="color:#71717a;font-size:12px;">No material purchases recorded in this period.</p>`}
+
+    ${report.activePurchases.length > 0 ? `
+      <div class="section-title">Purchase Details</div>
+      <table>
+        <thead>
+          <tr><th>Date</th><th>Material</th><th class="num">Qty</th><th class="num">Rate</th><th>Vendor</th><th class="num">Amount</th></tr>
+        </thead>
+        <tbody>
+          ${report.activePurchases.map((p) => {
+            const items = p.items || [];
+            const adj = [];
+            if (Number(p.transport || 0) > 0) adj.push(`Transport ${inr(p.transport)}`);
+            if (Number(p.other || 0) > 0) adj.push(`Other ${inr(p.other)}`);
+            if (Number(p.discount || 0) > 0) adj.push(`Discount −${inr(p.discount)}`);
+            return items.map((item, idx) => `
+              <tr>
+                <td>${idx === 0 ? esc(formatDateIndian(p.date)) : ''}</td>
+                <td style="font-weight: 600;">${esc(item.category_name)}</td>
+                <td class="num">${esc(qty(item.quantity))} ${esc(item.unit)}</td>
+                <td class="num">${inr(item.rate, 4)}</td>
+                <td>${idx === 0 ? `${esc(p.vendor)}${p.invoice ? ` (${esc(p.invoice)})` : ''}` : ''}</td>
+                <td class="num" style="font-weight: 600;">${inr(item.cost)}</td>
+              </tr>
+            `).join('') + (adj.length ? `<tr><td></td><td colspan="4" style="color:#71717a;font-size:11px;">Invoice adjustments: ${esc(adj.join(', '))}</td><td class="num" style="font-weight: 600;">${inr(p.total)}</td></tr>` : '');
+          }).join('')}
+        </tbody>
+      </table>
+    ` : ''}
+
+    ${report.vendors.length > 0 ? `
+      <div class="section-title">Vendor Breakdown</div>
+      <table>
+        <thead>
+          <tr><th>Vendor</th><th class="num">Period Expenses</th><th class="num">Paid (Period)</th><th class="num">Pending (Period)</th><th class="num">All-History Dues</th></tr>
+        </thead>
+        <tbody>
+          ${report.vendors.map((v) => `
+            <tr>
+              <td style="font-weight: 600;">${esc(v.vendor_name)}</td>
+              <td class="num">${inr(v.material_expenses)}</td>
+              <td class="num">${inr(v.paid)}</td>
+              <td class="num">${inr(v.pending)}</td>
+              <td class="num" style="font-weight: 600;">${inr(v.current_vendor_dues)}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    ` : ''}
+
+    <div class="section-title">Final Report Summary</div>
+    <div class="totals-panel">
+      <div class="totals-row"><span style="color:var(--text-secondary);">Labour Expenses</span><span style="font-weight:700;">${inr(report.labourExpense)}</span></div>
+      <div class="totals-row"><span style="color:var(--text-secondary);">Material Expenses</span><span style="font-weight:700;">${inr(report.materialExpense)}</span></div>
+      <div class="totals-divider"></div>
+      <div class="net-payable-row"><span class="net-payable-label">Total Site Cost</span><span class="net-payable-value" style="color:#09090b;">${inr(report.totalSiteCost)}</span></div>
+      <div class="totals-divider"></div>
+      <div class="totals-row"><span style="color:var(--text-secondary);">Vendor Payments Made (Period)</span><span style="font-weight:600;">${inr(report.materialPayments)}</span></div>
+      <div class="totals-row"><span style="color:var(--text-secondary);">Outstanding Vendor Dues (All History)</span><span style="font-weight:700;color:#ea580c;">${inr(report.currentVendorDues)}</span></div>
+    </div>
+  ` : '';
 
   return `<!DOCTYPE html>
 <html lang="en">
-${documentHead(`Site Labour Report — ${siteName} (${monthName} ${year})`)}
+${documentHead(`${hasMaterials ? 'Site Expense Report' : 'Site Labour Report'} — ${report.siteName} (${report.period})`)}
 <body>
   <div class="screen-bar no-print">
     <div class="screen-bar-title">
-      <span>Site Labour Report — ${esc(siteName)}</span>
+      <span>${hasMaterials ? 'Site Expense Report' : 'Site Labour Report'} — ${esc(report.siteName)}</span>
       <span class="screen-bar-badge">Attendly</span>
     </div>
     ${toolbarButtons}
@@ -562,30 +658,37 @@ ${documentHead(`Site Labour Report — ${siteName} (${monthName} ${year})`)}
     <div class="doc-header">
       <div>
         <div class="doc-brand">Attendly</div>
-        <div class="doc-type">Site Labour Report</div>
+        <div class="doc-type">${hasMaterials ? 'Site Expense Report' : 'Site Labour Report'}</div>
       </div>
       <div class="doc-meta">
-        <div>Billing Month: <strong>${esc(monthName)} ${esc(year)}</strong></div>
+        <div>Period: <strong>${esc(report.period)}</strong></div>
         <div>Generated: ${esc(generatedDate)}</div>
       </div>
     </div>
 
-    <div class="info-box" style="background: #fff7ed; border-color: #fed7aa;">
-      <div class="info-title" style="color: #c2410c;">${esc(siteName)}</div>
-      <div style="display: flex; justify-content: space-between; margin-top: 8px; flex-wrap: wrap; gap: 8px; font-size: 13px;">
-        <div>Workers: <strong>${esc(workerCount)}</strong></div>
-        <div>Work Units: <strong>${totalUnits}</strong></div>
-        <div>Total Labour Cost: <strong style="color: #ea580c; font-size: 15px;">${totalCost}</strong></div>
+    <div class="info-box">
+      <div class="info-title">${esc(report.siteName)}</div>
+      ${report.address ? `<div class="info-subtitle">${esc(report.address)}</div>` : ''}
+      <div style="display: flex; justify-content: space-between; margin-top: 10px; flex-wrap: wrap; gap: 10px; font-size: 13px;">
+        ${hasMaterials ? `
+          <div>Total Site Cost: <strong style="color: #09090b; font-size: 15px;">${inr(report.totalSiteCost)}</strong></div>
+          <div>Labour: <strong>${inr(report.labourExpense)}</strong></div>
+          <div>Materials: <strong>${inr(report.materialExpense)}</strong></div>
+        ` : `
+          <div>Workers: <strong>${esc(report.workerCount)}</strong></div>
+          <div>Work Units: <strong>${report.totalUnits.toFixed(1)}</strong></div>
+          <div>Total Labour Cost: <strong style="color: #09090b; font-size: 15px;">${inr(report.labourExpense)}</strong></div>
+        `}
       </div>
     </div>
 
-    <div class="section-title">Worker Deployment (${workers.length})</div>
+    <div class="section-title">Labour Expenses (${report.workers.length} workers · ${report.totalUnits.toFixed(1)} units)</div>
     <table>
       <thead>
         <tr>
           <th>Worker</th>
           <th class="center">Units</th>
-          <th class="num">Daily Rate</th>
+          <th class="num">Wage Rate</th>
           <th class="num">Total Cost</th>
         </tr>
       </thead>
@@ -594,9 +697,259 @@ ${documentHead(`Site Labour Report — ${siteName} (${monthName} ${year})`)}
       </tbody>
     </table>
 
+    ${materialSectionHtml}
+
     <div class="doc-footer">
-      <div>Attendly Attendance & Payroll Management</div>
-      <div>Site Analytics Record</div>
+      <div>Attendly Workforce & Material Expense Management</div>
+      <div>Site Expense Record</div>
+    </div>
+  </div>
+
+  ${toolbarScript}
+</body>
+</html>`;
+};
+
+export const generateVendorLedgerHtml = (data) => {
+  const ledger = buildVendorLedgerData(data);
+  const generatedDate = new Date().toLocaleString('en-IN', {
+    day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
+  });
+
+  const siteTablesHtml = ledger.siteGroups.length > 0
+    ? ledger.siteGroups.map((group) => `
+      <div class="section-title">Site: ${esc(group.siteName)}</div>
+      ${group.purchases.length > 0 ? `
+        <table>
+          <thead>
+            <tr><th>Date</th><th>Material</th><th class="num">Quantity</th><th class="num">Rate</th><th class="num">Amount</th></tr>
+          </thead>
+          <tbody>
+            ${group.purchases.map((p) => {
+              const items = p.items || [];
+              const adj = [];
+              if (Number(p.transport || 0) > 0) adj.push(`Transport ${inr(p.transport)}`);
+              if (Number(p.other || 0) > 0) adj.push(`Other ${inr(p.other)}`);
+              if (Number(p.discount || 0) > 0) adj.push(`Discount −${inr(p.discount)}`);
+              return items.map((item, idx) => `
+                <tr>
+                  <td>${idx === 0 ? esc(formatDateIndian(p.date)) : ''}</td>
+                  <td style="font-weight: 600;">${esc(item.category_name)}${idx === 0 && p.invoice ? ` <span style="color:#71717a;font-weight:400;">(${esc(p.invoice)})</span>` : ''}</td>
+                  <td class="num">${esc(qty(item.quantity))} ${esc(item.unit)}</td>
+                  <td class="num">${inr(item.rate, 4)}</td>
+                  <td class="num" style="font-weight: 600;">${inr(item.cost)}</td>
+                </tr>
+              `).join('') + (adj.length ? `<tr><td></td><td colspan="3" style="color:#71717a;font-size:11px;">Invoice adjustments: ${esc(adj.join(', '))}</td><td class="num" style="font-weight:600;">${inr(p.total)}</td></tr>` : '');
+            }).join('')}
+            <tr style="background:#f4f4f5;">
+              <td colspan="2" style="font-weight:700;">Site purchase total</td>
+              <td colspan="2" class="num" style="font-size:12px;">Paid: ${inr(group.paid)} · Pending: ${inr(group.pending)}</td>
+              <td class="num" style="font-weight:800;">${inr(group.purchaseTotal)}</td>
+            </tr>
+          </tbody>
+        </table>
+      ` : ''}
+      ${group.openings.map((o) => `<p style="font-size:12px;color:#52525b;margin:6px 0 12px;">Opening balance (${esc(formatDateIndian(o.date))}): <strong>${inr(o.total)}</strong> · Paid ${inr(o.paid)} · Pending ${inr(o.pending)}</p>`).join('')}
+    `).join('')
+    : `<p style="color:#71717a;font-size:12px;">No active purchases recorded in this period.</p>`;
+
+  const paymentRowsHtml = ledger.payments.length > 0
+    ? `
+      <table>
+        <thead>
+          <tr><th>Date</th><th>Site / Allocation</th><th>Method</th><th class="num">Amount</th></tr>
+        </thead>
+        <tbody>
+          ${ledger.payments.map((p) => {
+            const siteDesc = p.allocations.length > 1
+              ? p.allocations.map((a) => `${a.site || `Site #${a.site_id}`}: ${inr(a.amount)}`).join(' · ')
+              : (p.allocations[0]?.site || '—');
+            const ref = [p.method, p.reference].filter(Boolean).join(' · ');
+            const rev = p.reversed_on ? ` <span style="color:#dc2626;">(Reversed ${esc(formatDateIndian(p.reversed_on))})</span>` : '';
+            return `<tr>
+              <td>${esc(formatDateIndian(p.date))}</td>
+              <td>${esc(siteDesc)}${rev}</td>
+              <td>${esc(ref)}</td>
+              <td class="num" style="font-weight:600;">${inr(p.total)}</td>
+            </tr>`;
+          }).join('')}
+          <tr style="background:#f4f4f5;">
+            <td colspan="3" style="font-weight:700;">Total payments (net reversals)</td>
+            <td class="num" style="font-weight:800;">${inr(ledger.totalPaymentsNet)}</td>
+          </tr>
+        </tbody>
+      </table>
+    `
+    : `<p style="color:#71717a;font-size:12px;">No payments recorded in this period.</p>`;
+
+  return `<!DOCTYPE html>
+<html lang="en">
+${documentHead(`Vendor Ledger — ${ledger.vendor.name} (${ledger.periodLabel})`)}
+<body>
+  <div class="screen-bar no-print">
+    <div class="screen-bar-title">
+      <span>Vendor Ledger — ${esc(ledger.vendor.name)}</span>
+      <span class="screen-bar-badge">Attendly</span>
+    </div>
+    ${toolbarButtons}
+  </div>
+  <div class="screen-tip no-print">
+    Tip: On iPhone/iPad, tap <strong>Share</strong> or <strong>Print</strong> to open AirPrint, or choose <em>Save to Files</em> for PDF.
+  </div>
+
+  <div class="document-container">
+    <div class="doc-header">
+      <div>
+        <div class="doc-brand">ATTENDLY</div>
+        <div class="doc-type">Vendor Ledger</div>
+      </div>
+      <div class="doc-meta">
+        <div>Statement period: <strong>${esc(ledger.periodLabel)}</strong></div>
+        <div>Generated: ${esc(generatedDate)}</div>
+      </div>
+    </div>
+
+    <div class="info-box">
+      <div class="info-title">${esc(ledger.vendor.name)}</div>
+      <div class="info-subtitle">
+        ${[
+          ledger.vendor.phone ? `Contact: ${esc(ledger.vendor.phone)}` : '',
+          ledger.vendor.address ? `Address: ${esc(ledger.vendor.address)}` : '',
+          ledger.vendor.gstin ? `GSTIN: ${esc(ledger.vendor.gstin)}` : '',
+        ].filter(Boolean).join(' · ') || 'Registered supplier'}
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:12px;padding-top:10px;border-top:1px solid #e4e4e7;">
+        <div><div style="font-size:11px;color:#71717a;text-transform:uppercase;">Total Purchases</div><div style="font-size:15px;font-weight:700;">${inr(ledger.summary.totalPurchases)}</div></div>
+        <div><div style="font-size:11px;color:#71717a;text-transform:uppercase;">Paid</div><div style="font-size:15px;font-weight:700;color:#15803d;">${inr(ledger.summary.paid)}</div></div>
+        <div><div style="font-size:11px;color:#71717a;text-transform:uppercase;">Pending</div><div style="font-size:15px;font-weight:700;color:#ea580c;">${inr(ledger.summary.pending)}</div></div>
+      </div>
+    </div>
+
+    ${siteTablesHtml}
+
+    <div class="section-title">Payment History</div>
+    ${paymentRowsHtml}
+
+    <div class="section-title">Final Statement</div>
+    <div class="totals-panel">
+      <div class="totals-row"><span style="color:var(--text-secondary);">Opening outstanding balance</span><span style="font-weight:600;">${inr(ledger.reconciliation.openingOutstanding)}</span></div>
+      ${ledger.reconciliation.openingAddedNet !== 0 ? `<div class="totals-row"><span style="color:var(--text-secondary);">Opening balances added (net)</span><span style="font-weight:600;">${inr(ledger.reconciliation.openingAddedNet)}</span></div>` : ''}
+      <div class="totals-row"><span style="color:var(--text-secondary);">Purchases during period (net)</span><span style="font-weight:600;">${inr(ledger.reconciliation.purchasesNet)}</span></div>
+      <div class="totals-row"><span style="color:var(--text-secondary);">Payments during period (net)</span><span style="font-weight:600;">−${inr(ledger.reconciliation.paymentsNet)}</span></div>
+      <div class="totals-divider"></div>
+      <div class="net-payable-row"><span class="net-payable-label">Closing outstanding balance (${esc(formatDateIndian(ledger.end))})</span><span class="net-payable-value" style="color:#09090b;">${inr(ledger.reconciliation.closingOutstanding)}</span></div>
+      <div class="totals-row" style="margin-top:8px;"><span style="color:var(--text-secondary);">Current outstanding balance (today)</span><span style="font-weight:700;color:#ea580c;">${inr(ledger.reconciliation.currentOutstanding)}</span></div>
+    </div>
+
+    <div class="doc-footer">
+      <div>Attendly Vendor Account Statement</div>
+      <div>${esc(ledger.vendor.name)}</div>
+    </div>
+  </div>
+
+  ${toolbarScript}
+</body>
+</html>`;
+};
+
+export const generateMaterialPurchaseReportHtml = (data) => {
+  const report = buildMaterialPurchaseReportData(data);
+  const generatedDate = new Date().toLocaleString('en-IN', {
+    day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
+  });
+
+  const purchasesHtml = report.activePurchases.length > 0
+    ? `
+      <table>
+        <thead>
+          <tr><th>Date</th><th>Vendor & Site</th><th>Material & Qty</th><th class="num">Rate</th><th class="num">Cost</th><th class="num">Total</th><th class="num">Paid</th><th class="num">Pending</th></tr>
+        </thead>
+        <tbody>
+          ${report.activePurchases.map((p) => {
+            const items = p.items || [];
+            const adj = [];
+            if (Number(p.transport || 0) > 0) adj.push(`Transport ${inr(p.transport)}`);
+            if (Number(p.other || 0) > 0) adj.push(`Other ${inr(p.other)}`);
+            if (Number(p.discount || 0) > 0) adj.push(`Discount −${inr(p.discount)}`);
+            return items.map((item, idx) => `
+              <tr>
+                <td>${idx === 0 ? esc(formatDateIndian(p.date)) : ''}</td>
+                <td>${idx === 0 ? `${esc(p.vendor)} · ${esc(p.site)}${p.invoice ? ` (${esc(p.invoice)})` : ''}` : ''}</td>
+                <td style="font-weight:600;">${esc(item.category_name)} — ${esc(qty(item.quantity))} ${esc(item.unit)}</td>
+                <td class="num">${inr(item.rate, 4)}</td>
+                <td class="num">${inr(item.cost)}</td>
+                <td class="num" style="font-weight:700;">${idx === 0 ? inr(p.total) : ''}</td>
+                <td class="num">${idx === 0 ? inr(p.paid) : ''}</td>
+                <td class="num">${idx === 0 ? inr(p.pending) : ''}</td>
+              </tr>
+            `).join('') + (adj.length ? `<tr><td></td><td colspan="7" style="color:#71717a;font-size:11px;">Invoice charges/discount: ${esc(adj.join(', '))}</td></tr>` : '');
+          }).join('')}
+        </tbody>
+      </table>
+    `
+    : `<p style="color:#71717a;font-size:12px;">No purchases recorded in this period.</p>`;
+
+  const breakdownHtml = report.materialBreakdown.length > 0
+    ? `
+      <div class="section-title">Material Breakdown</div>
+      <table>
+        <thead><tr><th>Material</th><th class="num">Quantity</th><th class="num">Amount</th></tr></thead>
+        <tbody>
+          ${report.materialBreakdown.map((m) => `<tr><td style="font-weight:600;">${esc(m.category_name)}</td><td class="num">${esc(qty(m.quantity))} ${esc(m.unit)}</td><td class="num" style="font-weight:600;">${inr(m.amount)}</td></tr>`).join('')}
+          ${report.charges.transport > 0 || report.charges.other > 0 || report.charges.discount > 0 ? `
+            <tr><td>Items Subtotal</td><td></td><td class="num">${inr(report.itemsSubtotal)}</td></tr>
+            ${report.charges.transport > 0 ? `<tr><td>Transport Charges</td><td></td><td class="num">${inr(report.charges.transport)}</td></tr>` : ''}
+            ${report.charges.other > 0 ? `<tr><td>Additional Charges</td><td></td><td class="num">${inr(report.charges.other)}</td></tr>` : ''}
+            ${report.charges.discount > 0 ? `<tr><td>Discount</td><td></td><td class="num">−${inr(report.charges.discount)}</td></tr>` : ''}
+          ` : ''}
+        </tbody>
+      </table>
+    `
+    : '';
+
+  return `<!DOCTYPE html>
+<html lang="en">
+${documentHead(`Material Purchase Report (${report.periodLabel})`)}
+<body>
+  <div class="screen-bar no-print">
+    <div class="screen-bar-title">
+      <span>Material Purchase Report</span>
+      <span class="screen-bar-badge">Attendly</span>
+    </div>
+    ${toolbarButtons}
+  </div>
+  <div class="screen-tip no-print">
+    Tip: On iPhone/iPad, tap <strong>Share</strong> or <strong>Print</strong> to open AirPrint, or choose <em>Save to Files</em> for PDF.
+  </div>
+
+  <div class="document-container">
+    <div class="doc-header">
+      <div>
+        <div class="doc-brand">ATTENDLY</div>
+        <div class="doc-type">Material Purchase Report</div>
+      </div>
+      <div class="doc-meta">
+        <div>Period: <strong>${esc(report.periodLabel)}</strong></div>
+        <div>Generated: ${esc(generatedDate)}</div>
+      </div>
+    </div>
+
+    <div class="info-box">
+      <div class="info-subtitle">Site: <strong>${esc(report.siteName)}</strong> · Vendor: <strong>${esc(report.vendorName)}</strong></div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:10px;">
+        <div><div style="font-size:11px;color:#71717a;text-transform:uppercase;">Total Purchases</div><div style="font-size:15px;font-weight:700;">${inr(report.totalPurchases)}</div></div>
+        <div><div style="font-size:11px;color:#71717a;text-transform:uppercase;">Paid</div><div style="font-size:15px;font-weight:700;color:#15803d;">${inr(report.paid)}</div></div>
+        <div><div style="font-size:11px;color:#71717a;text-transform:uppercase;">Pending</div><div style="font-size:15px;font-weight:700;color:#ea580c;">${inr(report.pending)}</div></div>
+      </div>
+    </div>
+
+    <div class="section-title">Purchase Details</div>
+    ${purchasesHtml}
+    ${breakdownHtml}
+
+    <div class="doc-footer">
+      <div>Attendly Material Purchase Record</div>
+      <div>${esc(report.periodLabel)}</div>
     </div>
   </div>
 
